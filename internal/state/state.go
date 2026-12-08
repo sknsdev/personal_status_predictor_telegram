@@ -16,7 +16,11 @@ type Chat struct {
 	Name         string `json:"name"`
 	Locale       string `json:"locale"`         // "ru" | "en"
 	LastDigestOn string `json:"last_digest_on"` // YYYY-MM-DD местного дня
+	LastRateOn   string `json:"last_rate_on"`   // YYYY-MM-DD местного дня
 	DigestHour   int    `json:"digest_hour"`    // час напоминаний 0..23, -1 = выкл
+	RateHour     int    `json:"rate_hour"`      // час вечерней оценки 0..23, -1 = выкл
+	// SeenIntro — показывалось ли вступление про индекс.
+	SeenIntro bool `json:"seen_intro"`
 }
 
 type Store struct {
@@ -39,6 +43,14 @@ func Load(path string) (*Store, error) {
 	}
 	if err := json.Unmarshal(raw, &s.chats); err != nil {
 		return nil, err
+	}
+	// Совместимость: в старых state-файлах нет rate_hour — после Unmarshal
+	// он равен 0. Ноль невалиден (пикер предлагает только 18..23),
+	// трактуем как «выключено» (-1).
+	for _, c := range s.chats {
+		if c.RateHour == 0 {
+			c.RateHour = -1
+		}
 	}
 	return s, nil
 }

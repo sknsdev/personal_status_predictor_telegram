@@ -278,6 +278,12 @@ func ReplyKB(rows ...[]ReplyButton) *ReplyMarkup {
 	return &ReplyMarkup{Keyboard: rows, Resize: true, OneTime: true}
 }
 
+// ReplyMenuKB — ПОСТОЯННАЯ reply-клавиатура (resize=true, БЕЗ one_time):
+// остаётся на экране после нажатия кнопок. Для главного меню бота.
+func ReplyMenuKB(rows ...[]ReplyButton) *ReplyMarkup {
+	return &ReplyMarkup{Keyboard: rows, Resize: true}
+}
+
 func InlineKB(rows ...[]InlineButton) *ReplyMarkup {
 	var grid [][]InlineButton
 	for _, r := range rows {

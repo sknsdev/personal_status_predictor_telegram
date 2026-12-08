@@ -21,6 +21,7 @@ type Msgs struct {
 	HelpHeader     string
 	HelpBody       string
 	NotLinked      string
+	NotLinkedMenu  string // кнопка меню от незнакомого юзера
 	AskRating      string
 	Rated          string // %d
 	RatedOn        string // %s
@@ -42,18 +43,68 @@ type Msgs struct {
 	AskBirthDate   string
 	BirthSaved     string // %s sign
 	BirthInvalid   string
-	DigestMorning  string // %s name, %d score
-	DigestPrompt   string
-	DigestFoot     string
-	SetDigest      string // %s state
 	Failed         string
 	RateValue      string
 	ConditionsFoot string
 	FactorsTitle   string
-	MenuConditions string
-	MenuRate       string
-	MenuForecast   string
 	Motivators     [3]string
+
+	// ---- постоянное reply-меню ----
+	BtnNow       string
+	BtnRate      string
+	BtnForecast  string
+	BtnHoroscope string
+	BtnProfile   string
+	BtnMore      string
+	BtnHistory   string
+	BtnExport    string
+	BtnSettings  string
+	BtnHelp      string
+	BtnBack      string
+	MorePanel    string
+
+	// ---- история оценок ----
+	HistoryHdr   string
+	HistoryEmpty string
+
+	// ---- настройки напоминаний ----
+	SettingsMsg         string // %s tz, %s digest, %s rate
+	OffValue            string // «выкл» в сводке настроек
+	OffBtn              string // кнопка «Выключить» в пикерах
+	BtnSetDigest        string // callback setmd
+	BtnSetEvening       string // callback setev
+	SettingsPickDigest  string
+	SettingsPickEvening string
+	MdSet               string // %s ЧЧ:ММ, %s tz
+	EvSet               string // %s ЧЧ:ММ
+	MdOff               string
+	EvOff               string
+
+	// ---- вечерняя проактивная оценка ----
+	RatePrompt     string // %s name
+	QrateGreat     string // %d
+	QrateGood      string // %d
+	QrateSoSo      string // %d
+	QrateBad       string // %d
+	QrateCustom    string // кнопка «Оценить точнее»
+	QrateCustomAsk string
+	QrateSkipped   string
+	QrateThanks90  string // %d
+	QrateThanks75  string // %d
+	QrateThanks50  string // %d
+	QrateThanks30  string // %d
+
+	// ---- человеческий индекс / дайджест ----
+	IndexIntro        string
+	PersonalIdx       string // %.0f
+	PersonalDeltaNote string
+	PersonalZeroNote  string
+	InfluencesHdr     string
+	ConditionsClosing string
+	DigestMorningName string // %s name
+	DigestIndex       string // %.0f score, %s mood
+	DigestTop         string // %s joined factor labels
+	DigestEvening     string
 }
 
 var cat = map[string]Msgs{
@@ -71,10 +122,11 @@ var cat = map[string]Msgs{
 			"/profile — your profile and data\n" +
 			"/export — export your ratings\n" +
 			"/setbirthdate — set your birth date\n" +
-			"/digest — morning digest\n" +
+			"/digest — reminder settings\n" +
 			"/unlink — unlink location and delete profile\n" +
 			"/help — this help",
 		NotLinked:      "We haven't met yet 🙈 Hit /start — and let's begin!",
+		NotLinkedMenu:  "We haven't met yet 🙂 Tap /start and answer a couple of quick questions — then I'll show your index, forecast and horoscope. Takes about a minute.",
 		AskRating:      "How do you feel right now? 🤔",
 		Rated:          "Saved: %d/100 ✅",
 		RatedOn:        "Date: %s",
@@ -96,22 +148,72 @@ var cat = map[string]Msgs{
 		AskBirthDate:   "Want a horoscope and astro-signs? ✨ Send your birth date as YYYY-MM-DD — or hit Skip",
 		BirthSaved:     "Got it! ☀️ Sun in %s — astrology is now part of your profile ✨",
 		BirthInvalid:   "Unrecognized date. Format: YYYY-MM-DD, e.g., 1990-08-01.",
-		DigestMorning:  "Good morning, %s! ☀️ Today's day quality: %.1f/100",
-		DigestPrompt:   "How did you feel yesterday? Rate it in one command: /rate 75 👆",
-		DigestFoot:     "Morning digest. Turn off: /digest off",
-		SetDigest:      "Morning digest: %s. Set the hour with /digest 8 (0–23) or /digest off.",
 		Failed:         "Backend error: %s. Try again later.",
 		RateValue:      "Please rate 0–100, e.g., /rate 75.",
 		ConditionsFoot: "Data: Open-Meteo · NOAA · Roshydromet GMI",
 		FactorsTitle:   "What lowers the index 📉",
-		MenuConditions: "📊 Conditions",
-		MenuRate:       "🎯 Rate",
-		MenuForecast:   "🔮 Forecast",
 		Motivators: [3]string{
 			"Every rating makes your forecast sharper 🎯",
 			"You just gave your future self a little more clarity 🔮",
 			"A small step today — a smarter forecast tomorrow 💫",
 		},
+
+		// постоянное reply-меню
+		BtnNow:       "☀️ Now",
+		BtnRate:      "⭐ Rate",
+		BtnForecast:  "🔮 Forecast",
+		BtnHoroscope: "🔭 Horoscope",
+		BtnProfile:   "👤 Profile",
+		BtnMore:      "☰ More",
+		BtnHistory:   "📜 History",
+		BtnExport:    "📤 Export",
+		BtnSettings:  "⚙️ Settings",
+		BtnHelp:      "❓ Help",
+		BtnBack:      "⬅️ Back",
+		MorePanel:    "Here are a few more things 👇",
+
+		// история
+		HistoryHdr:   "📜 Rating history",
+		HistoryEmpty: "No ratings yet. Tap \"Rate\" in the menu to add your first.",
+
+		// настройки напоминаний
+		SettingsMsg:         "⚙️ Reminder settings\n\nTime zone: %s — detected automatically from your profile.\n\nMorning digest: %s\nEvening rating: %s\n\nChoose what to change:",
+		OffValue:            "off",
+		OffBtn:              "Off",
+		BtnSetDigest:        "☀️ Digest",
+		BtnSetEvening:       "🌙 Evening rating",
+		SettingsPickDigest:  "Choose the morning digest time:",
+		SettingsPickEvening: "Choose the evening reminder time:",
+		MdSet:               "Done ✅ I'll send the morning digest at %s (%s).",
+		EvSet:               "Done ✅ This evening at %s I'll remind you to rate your day.",
+		MdOff:               "Morning digest is off ⏸ You can turn it back on here, in \"Settings\".",
+		EvOff:               "Evening reminder is off ⏸ You can rate your day any time — the \"Rate\" button.",
+
+		// вечерняя оценка
+		RatePrompt:     "Good evening, %s 🌙 How was your day? Rate how you feel:",
+		QrateGreat:     "Great · %d",
+		QrateGood:      "Good · %d",
+		QrateSoSo:      "So-so · %d",
+		QrateBad:       "Bad · %d",
+		QrateCustom:    "Rate precisely",
+		QrateCustomAsk: "Send a number from 0 to 100 — how good did you feel today.",
+		QrateSkipped:   "Got it — no rating today 🌙 If you change your mind, the \"Rate\" button is always in the menu.",
+		QrateThanks90:  "Thanks, saved: %d 💚 Note down what made the day good — it helps me learn your strong days.",
+		QrateThanks75:  "Thanks, saved: %d 💚 A short evening walk will lock this state in.",
+		QrateThanks50:  "Thanks, saved: %d 💚 Your body needs water and some screen-free rest today.",
+		QrateThanks30:  "Thanks, saved: %d 🧡 Be gentle with yourself: warm tea and an early night — tomorrow may feel lighter.",
+
+		// человеческий индекс / дайджест
+		IndexIntro:        "The index is a simple \"day-friendliness\" score for how you feel: weather, air and even space weather are folded into one number from 0 to 100. The higher it is, the more reason to expect an easy day; the lower it is, the more gently you should treat yourself. It's not a verdict — just a heads-up for days that will ask more of you.",
+		PersonalIdx:       "Personal index: %.0f",
+		PersonalDeltaNote: "It factors in your birth date — how today's sky interacts with your natal Sun and Moon — so in the same city it differs from person to person.",
+		PersonalZeroNote:  "The stars add no personal corrections today — your personal index matches the common one.",
+		InfluencesHdr:     "What's shaping today's index:",
+		ConditionsClosing: "The higher the index, the easier your day should feel.",
+		DigestMorningName: "Good morning, %s! ☀️",
+		DigestIndex:       "Day quality index: %.0f/100 — %s.",
+		DigestTop:         "It's mostly shaped by: %s.",
+		DigestEvening:     "Have an easy day — I'll stop by this evening for your rating 🌙",
 	},
 	"ru": {
 		WelcomeLinked: "С возвращением, %s! Снимок среды — в one tap.",
@@ -127,10 +229,11 @@ var cat = map[string]Msgs{
 			"/profile — твой профиль и данные\n" +
 			"/export — выгрузить свои оценки\n" +
 			"/setbirthdate — указать дату рождения\n" +
-			"/digest — утренняя сводка\n" +
+			"/digest — настройки напоминаний\n" +
 			"/unlink — отвязать геопозицию и удалить профиль\n" +
 			"/help — эта справка",
 		NotLinked:      "Мы ещё не знакомы 🙈 Нажми /start — и начнём!",
+		NotLinkedMenu:  "Мы ещё не знакомы 🙂 Чтобы я показал индекс, прогноз и гороскоп, нажмите /start и ответьте на пару коротких вопросов — это займёт минуту.",
 		AskRating:      "Как себя чувствуешь прямо сейчас? 🤔",
 		Rated:          "Сохранено: %d/100 ✅",
 		RatedOn:        "День: %s",
@@ -152,26 +255,113 @@ var cat = map[string]Msgs{
 		AskBirthDate:   "Хочешь гороскоп и астро-признаки? ✨ Отправь дату рождения в формате ГГГГ-ММ-ДД — или нажми Skip",
 		BirthSaved:     "Записал! ☀️ Солнце в знаке %s — теперь в твоём профиле есть астрология ✨",
 		BirthInvalid:   "Не понял дату. Формат: ГГГГ-ММ-ДД, например 1990-08-01.",
-		DigestMorning:  "Доброе утро, %s! ☀️ Сегодня качество дня: %.1f/100",
-		DigestPrompt:   "Как чувствовал себя вчера? Оцени одной командой: /rate 75 👆",
-		DigestFoot:     "Дайджест присылается каждое утро. Отключить: /digest off",
-		SetDigest:      "Утренний дайджест: %s. Задай час командой /digest 8 (0–23) или /digest off.",
 		Failed:         "Ошибка бэкенда: %s. Попробуй позже.",
 		RateValue:      "Оцени от 0 до 100, например /rate 75.",
 		ConditionsFoot: "Данные: Open-Meteo · NOAA · ИПГ Росгидромет",
 		FactorsTitle:   "Что снижает индекс 📉",
-		MenuConditions: "📊 Условия",
-		MenuRate:       "🎯 Оценить",
-		MenuForecast:   "🔮 Прогноз",
 		Motivators: [3]string{
 			"Каждая оценка делает прогноз точнее 🎯",
 			"Ты только что подарил будущему себе чуть больше ясности 🔮",
 			"Маленький шаг сегодня — умный прогноз завтра 💫",
 		},
+
+		// постоянное reply-меню
+		BtnNow:       "☀️ Сейчас",
+		BtnRate:      "⭐ Оценить",
+		BtnForecast:  "🔮 Прогноз",
+		BtnHoroscope: "🔭 Гороскоп",
+		BtnProfile:   "👤 Профиль",
+		BtnMore:      "☰ Ещё",
+		BtnHistory:   "📜 История",
+		BtnExport:    "📤 Экспорт",
+		BtnSettings:  "⚙️ Настройки",
+		BtnHelp:      "❓ Помощь",
+		BtnBack:      "⬅️ Назад",
+		MorePanel:    "Вот ещё несколько возможностей 👇",
+
+		// история
+		HistoryHdr:   "📜 История оценок",
+		HistoryEmpty: "Оценок пока нет. Нажмите «Оценить» в меню, чтобы поставить первую.",
+
+		// настройки напоминаний
+		SettingsMsg:         "⚙️ Настройки напоминаний\n\nЧасовой пояс: %s — определил автоматически по вашему профилю.\n\nУтренний дайджест: %s\nВечерняя оценка: %s\n\nВыберите, что хотите изменить:",
+		OffValue:            "выкл",
+		OffBtn:              "Выключить",
+		BtnSetDigest:        "☀️ Дайджест",
+		BtnSetEvening:       "🌙 Вечерняя оценка",
+		SettingsPickDigest:  "Выберите время утреннего дайджеста:",
+		SettingsPickEvening: "Выберите время вечернего напоминания:",
+		MdSet:               "Готово ✅ Утренний дайджест буду присылать в %s (%s).",
+		EvSet:               "Готово ✅ Вечером, в %s, напомню поставить оценку дню.",
+		MdOff:               "Утренний дайджест выключен ⏸ Включить снова можно здесь же, в «Настройках».",
+		EvOff:               "Вечернее напоминание выключено ⏸ Оценить день можно в любой момент — кнопка «Оценить».",
+
+		// вечерняя оценка
+		RatePrompt:     "Добрый вечер, %s 🌙 Как прошёл день? Оцените самочувствие:",
+		QrateGreat:     "Отлично · %d",
+		QrateGood:      "Хорошо · %d",
+		QrateSoSo:      "Так себе · %d",
+		QrateBad:       "Плохо · %d",
+		QrateCustom:    "Оценить точнее",
+		QrateCustomAsk: "Напишите число от 0 до 100 — насколько хорошим было самочувствие сегодня.",
+		QrateSkipped:   "Понял, без оценки сегодня 🌙 Если передумаете — кнопка «Оценить» всегда в меню.",
+		QrateThanks90:  "Спасибо, записал: %d 💚 Запишите, что день сделал таким хорошим — так я лучше узнаю ваши сильные дни.",
+		QrateThanks75:  "Спасибо, записал: %d 💚 Короткая вечерняя прогулка закрепит это состояние.",
+		QrateThanks50:  "Спасибо, записал: %d 💚 Сегодня организму нужны вода и отдых без экранов.",
+		QrateThanks30:  "Спасибо, записал: %d 🧡 Будьте мягче к себе: тёплый чай и ранний сон — завтра может быть легче.",
+
+		// человеческий индекс / дайджест
+		IndexIntro:        "Индекс — это простая оценка «дружелюбности» дня для вашего самочувствия: погода, воздух и даже космическая обстановка сложены в одно число от 0 до 100. Чем оно выше, тем больше поводов ждать лёгкого дня; чем ниже — тем внимательнее стоит быть к себе. Это не приговор, а подсказка, когда день попросит больше заботы.",
+		PersonalIdx:       "Личный индекс: %.0f",
+		PersonalDeltaNote: "Он учитывает вашу дату рождения — как сегодняшний небесный «прогноз» складывается с вашим натальным Солнцем и Луной, — поэтому в одном городе у разных людей он свой.",
+		PersonalZeroNote:  "Сегодня звёзды не добавляют персональных поправок — ваш личный индекс совпадает с общим.",
+		InfluencesHdr:     "Что сегодня влияет на индекс:",
+		ConditionsClosing: "Чем выше индекс — тем легче должен быть день.",
+		DigestMorningName: "Доброе утро, %s! ☀️",
+		DigestIndex:       "Индекс качества дня: %.0f/100 — %s.",
+		DigestTop:         "Больше всего сегодня влияют: %s.",
+		DigestEvening:     "Пусть день будет лёгким — вечером загляну за вашей оценкой 🌙",
 	},
 }
 
 func Get(lang string) Msgs { return cat[Norm(lang)] }
+
+// MoodLine — человеческая строка про день по индексу качества.
+func MoodLine(lang string, score float64) string {
+	ru := Norm(lang) == "ru"
+	switch {
+	case score >= 90:
+		if ru {
+			return "Отличный день — живи на полную!"
+		}
+		return "A great day — live it fully!"
+	case score >= 75:
+		if ru {
+			return "Хороший день, всё идёт своим чередом."
+		}
+		return "A good day, everything on track."
+	case score >= 60:
+		if ru {
+			return "Ровный день, без сюрпризов."
+		}
+		return "An even, steady day."
+	case score >= 45:
+		if ru {
+			return "День так себе — поберегите силы."
+		}
+		return "So-so day — take it easy."
+	case score >= 30:
+		if ru {
+			return "Тяжёлый день — сбавьте обороты."
+		}
+		return "A heavy day — slow down."
+	default:
+		if ru {
+			return "Очень трудный день — берегите себя."
+		}
+		return "A rough day — self-care first."
+	}
+}
 
 // FactorLabel — подписи факторов индекса (id из бэкенда).
 var factors = map[string]map[string]string{
@@ -200,6 +390,56 @@ func FactorLabel(lang, id string) string {
 		}
 	}
 	return id
+}
+
+// FactorExplain — человеческое объяснение фактора (одно предложение,
+// без порогов и жаргона); "" для неизвестного id.
+var factorExplain = map[string]map[string]string{
+	"en": {
+		"pressure_deviation": "Pressure is far from what you're used to — headache and sluggishness are possible.",
+		"pressure_trend":     "Pressure is changing fast — your body needs time to adjust, may feel drowsy.",
+		"cold":               "Bitter cold: your body burns energy staying warm — fatigue arrives sooner.",
+		"heat":               "Heat strains the heart — weakness and irritability are possible.",
+		"dry_air":            "The air is dry — eyes and throat get parched, focus slips away.",
+		"humid_air":          "Muggy humidity — breathing feels heavier, tiredness builds faster.",
+		"wind":               "Strong wind is tiring and adds a layer of edginess.",
+		"uv":                 "The sun is intense — protect your skin and eyes.",
+		"short_daylight":     "Daylight is scarce — lack of light breeds sleepiness and low mood.",
+		"precipitation":      "Rain or snow — damp chill that invites sleepiness and dims the mood.",
+		"air_quality":        "The air is polluted — you tire faster, go easier on deep breaths outdoors.",
+		"pm2_5":              "Fine dust in the air reaches deep into the lungs — better to shorten walks.",
+		"pollen":             "Pollen is in the air — allergies may bring a runny nose and watery eyes.",
+		"geomagnetic_kp":     "Earth's magnetic field is restless — weather-sensitive people feel worse.",
+		"solar_xray":         "A solar flare stirs the magnetic field — insomnia and anxiety are possible.",
+		"seismic":            "There was seismic activity nearby — background unease may creep up.",
+		"smoke":              "Smoke from fires is in the air — keep windows closed and cut walks short.",
+	},
+	"ru": {
+		"pressure_deviation": "Давление сильно отличается от привычного — возможны головная боль и вялость.",
+		"pressure_trend":     "Давление быстро меняется — организму нужно время перестроиться, может тянуть в сон.",
+		"cold":               "Сильный холод: тело тратит силы на обогрев — быстрее приходит усталость.",
+		"heat":               "Жара даёт нагрузку на сердце — возможны слабость и раздражительность.",
+		"dry_air":            "Воздух сухой — сохнут глаза и горло, труднее сосредоточиться.",
+		"humid_air":          "Влажная духота — дышится тяжелее, усталость накапливается быстрее.",
+		"wind":               "Сильный ветер утомляет и добавляет нервозности.",
+		"uv":                 "Солнце очень активно — берегите кожу и глаза.",
+		"short_daylight":     "Световой день короткий — не хватает света, накапливаются сонливость и тоска.",
+		"precipitation":      "Дождь или снег — промозглая сырость, тянет в сон и портит настроение.",
+		"air_quality":        "Воздух загрязнён — легче устаёшь, дышать стоит аккуратнее.",
+		"pm2_5":              "В воздухе мелкая пыль, глубоко проходящая в лёгкие — прогулки лучше сократить.",
+		"pollen":             "Пыльца в воздухе — при аллергии возможны насморк и слезящиеся глаза.",
+		"geomagnetic_kp":     "Магнитное поле Земли возмущено — метеочувствительным тяжелее обычного.",
+		"solar_xray":         "Солнечная вспышка будоражит магнитное поле — возможны бессонница и тревожность.",
+		"seismic":            "Поблизости была сейсмическая активность — фоновая тревожность может подрасти.",
+		"smoke":              "В воздухе дым от пожаров — лучше закрыть окна и сократить прогулки.",
+	},
+}
+
+func FactorExplain(lang, id string) string {
+	if m, ok := factorExplain[Norm(lang)]; ok {
+		return m[id]
+	}
+	return ""
 }
 
 // PhaseLabel — фазы Луны.

@@ -97,6 +97,25 @@ type DayIndex struct {
 	Factors []IndexFactor `json:"factors"`
 }
 
+// PersonalAspect — один аспект транзита к натальной карте.
+type PersonalAspect struct {
+	Type string  `json:"type"` // trine, square, ...
+	A    string  `json:"a"`    // транзитное тело ("Moon")
+	B    string  `json:"b"`    // натальная точка ("natal Sun")
+	Orb  float64 `json:"orb"`
+}
+
+// Personal — персональный блок индекса (появляется у юзеров с датой
+// рождения; nil, если birth_date не задан).
+type Personal struct {
+	SunSign          string           `json:"sun_sign"`
+	SunLongitude     float64          `json:"sun_longitude"`
+	Aspects          []PersonalAspect `json:"aspects"`
+	MoonHarmony      string           `json:"moon_harmony"` // "harmonious" | "tense" | ""
+	Delta            float64          `json:"delta"`
+	PersonalDayIndex float64          `json:"personal_day_index"`
+}
+
 type Conditions struct {
 	Location struct {
 		Latitude  float64 `json:"latitude"`
@@ -124,6 +143,7 @@ type Conditions struct {
 		RetroCount       int     `json:"retro_count"`
 	} `json:"astro,omitempty"`
 	DayIndex *DayIndex         `json:"day_index,omitempty"`
+	Personal *Personal         `json:"personal,omitempty"`
 	Errors   map[string]string `json:"errors,omitempty"`
 }
 
