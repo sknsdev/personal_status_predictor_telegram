@@ -34,6 +34,8 @@ func mockPSP(t *testing.T) *httptest.Server {
 		switch {
 		case r.Method == "POST" && r.URL.Path == "/api/v1/users":
 			fmt.Fprintf(w, `{"id":42,"name":"Vasya","latitude":55.75,"longitude":37.62,"timezone":"Europe/Moscow","locale":"ru","api_token":"tok123"}`)
+		case r.Method == "GET" && strings.HasPrefix(r.URL.Path, "/api/v1/users/"):
+			fmt.Fprintf(w, `{"id":42,"name":"Vasya","latitude":55.75,"longitude":37.62,"timezone":"UTC","locale":"ru"}`)
 		case r.Method == "GET" && strings.HasPrefix(r.URL.Path, "/api/v1/conditions"):
 			fmt.Fprintf(w, `{"location":{"latitude":55.75,"longitude":37.62,"timezone":"Europe/Moscow"},
 				"weather":{"temperature_c":-1.3,"humidity_pct":90,"pressure_msl_hpa":1016.1,"pressure_trend_3h_hpa":-2.1,"wind_speed_kmh":6.4,"uv_index":0.5},
@@ -192,5 +194,39 @@ func TestI18nNorm(t *testing.T) {
 		if got := normExport(in); got != want {
 			t.Errorf("norm(%q) = %q, want %q", in, got, want)
 		}
+	}
+}
+
+func TestDigestPass(t *testing.T) {
+	b, calls := newTestBot(t)
+	ctx := context.Background()
+	// чат с включённым дайджестом на 00:00 UTC, сегодня ещё не отправлялся
+	if err := b.st.Put(&state.Chat{ChatID: 400, UserID: 42, ApiToken: "tok123", Name: "Vasya", Locale: "ru", DigestHour: 0}); err != nil {
+		t.Fatal(err)
+	}
+	before := len(*calls)
+	b.digestPass(ctx)
+	sent := len(*calls) - before
+	if sent == 0 {
+		t.Fatal("digest not sent")
+	}
+	c, _ := b.st.Get(400)
+	if c.LastDigestOn == "" {
+		t.Fatal("LastDigestOn not updated")
+	}
+	// повторный проход в тот же день не должен слать дайджест
+	before = len(*calls)
+	b.digestPass(ctx)
+	if got := len(*calls) - before; got != 0 {
+		t.Fatalf("second digest pass sent %d messages, want 0", got)
+	}
+	// выключенный чат не трогается
+	if err := b.st.Put(&state.Chat{ChatID: 401, UserID: 42, ApiToken: "tok123", Locale: "ru", DigestHour: -1}); err != nil {
+		t.Fatal(err)
+	}
+	before = len(*calls)
+	b.digestPass(ctx)
+	if got := len(*calls) - before; got != 0 {
+		t.Fatalf("disabled chat received %d messages, want 0", got)
 	}
 }
