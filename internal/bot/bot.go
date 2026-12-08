@@ -133,7 +133,7 @@ func (b *Bot) handle(ctx context.Context, u tg.Update) {
 			b.mu.Lock()
 			s.stage = "location"
 			b.mu.Unlock()
-			b.send(chatID, fmt.Sprintf(T.AskLocation, text), tg.ReplyKB([]tg.ReplyButton{{Text: locBtn(lang)}}))
+			b.send(chatID, fmt.Sprintf(T.AskLocation, text), tg.ReplyKB([]tg.ReplyButton{{Text: locBtn(lang), Location: true}}))
 			return
 		}
 		if stage == "birth" {
