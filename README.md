@@ -19,6 +19,19 @@ Telegram-бот — клиент [personal_status_predictor_backend](https://git
 
 Языки: русский/английский (по `language_code` пользователя Telegram).
 
+## Rich Messages и кнопки
+
+Все «лицевые» сообщения бота — **Telegram Rich Messages** (Bot API 10.3, `sendRichMessage`): заголовки, таблицы (bordered/striped), раскрываемые цитаты и `<details>`, футеры, разделители.
+
+- «Качество дня» — таблица показателей + свёрнутая цитата «Что снижает индекс 📉»
+- «Прогноз» — цитата с прогнозом + таблица завтра + `<details>` «Как считается 🧮»
+- Подтверждение оценки — жирная строка «Сохранено: 75/100 ✅», счётчик оценок, разделитель и мотиватор (ротация из 3 фраз)
+- Гороскоп — заголовок с эмодзи-знаком («♑ Козерог — сегодня»), текст цитатой, футер
+- После регистрации и `/help` — **quick-menu**: inline-кнопки «📊 Условия · 🎯 Оценить · 🔮 Прогноз» (колбэки `cond`/`rate`/`fc`)
+- Регистрация: кнопка геопозиции `request_location`, шаг даты рождения с кнопкой «Пропустить»
+
+На серверах без `sendRichMessage` бот **автоматически** фолбэкится на классический `sendMessage` (parse_mode=HTML): таблицы → строки «ключ: значение», заголовки → жирный текст, `<details>` → «▸ сводка» (конвертер `RichToPlainHTML`).
+
 ## Архитектура
 
 - **Go 1.27, только stdlib** — без внешних зависимостей
@@ -29,11 +42,12 @@ Telegram-бот — клиент [personal_status_predictor_backend](https://git
 
 ```
 cmd/bot/main.go          — запуск, graceful shutdown
-internal/tg/tg.go        — минимальный клиент Bot API (polling, sendMessage, кнопки, sendDocument)
+internal/tg/tg.go        — минимальный клиент Bot API (polling, sendMessage, кнопки, sendDocument, getMe)
+internal/tg/rich.go      — билдеры Rich Messages (таблицы, цитаты, details) + фолбэк-конвертер RichToPlainHTML
 internal/api/api.go      — клиент REST-API PSP (users/ratings/conditions/forecast/horoscope/profile/export)
 internal/state/state.go  — JSON-хранилище привязок
-internal/i18n/i18n.go    — тексты ru/en, подписи факторов и фаз Луны
-internal/bot/bot.go      — диалоги и команды (+ bot_test.go — юнит-тесты на mock-серверах)
+internal/i18n/i18n.go    — тексты ru/en, подписи факторов, фаз Луны, эмодзи-знаки
+internal/bot/bot.go      — диалоги и команды, rich-рендеринг, quick-menu (+ bot_test.go — юнит-тесты на mock-серверах)
 ```
 
 ## Запуск

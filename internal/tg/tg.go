@@ -13,6 +13,7 @@ import (
 	"net/http"
 	"net/url"
 	"strconv"
+	"strings"
 	"time"
 )
 
@@ -187,6 +188,73 @@ func (c *Client) SendMessage(ctx context.Context, chatID int64, text string, mar
 		ReplyMarkup: markup,
 	})
 	return err
+}
+
+// ---- Rich Messages (Bot API 10.3) ----
+
+// richMessage — payload rich_message для sendRichMessage.
+type richMessage struct {
+	HTML                string `json:"html"`
+	SkipEntityDetection bool   `json:"skip_entity_detection"`
+}
+
+// sendRichReq — тело запроса sendRichMessage.
+type sendRichReq struct {
+	ChatID      string       `json:"chat_id"`
+	RichMessage richMessage  `json:"rich_message"`
+	ReplyMarkup *ReplyMarkup `json:"reply_markup,omitempty"`
+}
+
+// SendRichMessage отправляет rich-сообщение (HTML-режим) через метод
+// sendRichMessage. html должен быть сформирован билдерами из rich.go
+// (они эскейпят текст автоматически).
+func (c *Client) SendRichMessage(ctx context.Context, chatID int64, html string, markup *ReplyMarkup) error {
+	_, err := c.call(ctx, "sendRichMessage", sendRichReq{
+		ChatID: strconv.FormatInt(chatID, 10),
+		RichMessage: richMessage{
+			HTML:                html,
+			SkipEntityDetection: false,
+		},
+		ReplyMarkup: markup,
+	})
+	return err
+}
+
+// SendRichOrFallback отправляет rich-сообщение; если метод sendRichMessage
+// недоступен на сервере (METHOD_NOT_FOUND / описание с "method" / HTTP 404),
+// фолбэчится на классический sendMessage (parse_mode=HTML) с безопасным
+// подмножеством тегов: RichToPlainHTML вырезает/конвертирует всё, что
+// классический sendMessage не поддерживает. Если и фолбэк не удался —
+// возвращается ИСХОДНАЯ ошибка sendRichMessage.
+func (c *Client) SendRichOrFallback(ctx context.Context, chatID int64, html string, markup *ReplyMarkup) error {
+	err := c.SendRichMessage(ctx, chatID, html, markup)
+	if err == nil {
+		return nil
+	}
+	if !richMethodUnavailable(err) {
+		return err
+	}
+	_, fbErr := c.call(ctx, "sendMessage", sendMessageReq{
+		ChatID:      strconv.FormatInt(chatID, 10),
+		Text:        RichToPlainHTML(html),
+		ParseMode:   "HTML",
+		ReplyMarkup: markup,
+	})
+	if fbErr != nil {
+		return err // исходная ошибка sendRichMessage
+	}
+	return nil
+}
+
+// richMethodUnavailable — признак того, что сервер не знает sendRichMessage.
+func richMethodUnavailable(err error) bool {
+	if err == nil {
+		return false
+	}
+	s := strings.ToLower(err.Error())
+	return strings.Contains(s, "method_not_found") ||
+		strings.Contains(s, "method") ||
+		strings.Contains(s, "http 404")
 }
 
 func (c *Client) SendChatAction(ctx context.Context, chatID int64, action string) {

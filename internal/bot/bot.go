@@ -1,4 +1,6 @@
 // Package bot — диалоговая логика: регистрация, команды, дайджест.
+// Все «лицевые» сообщения — Rich Messages (Bot API 10.3) с автоматическим
+// фолбэком на классический sendMessage HTML для старых серверов.
 package bot
 
 import (
@@ -121,7 +123,7 @@ func (b *Bot) handle(ctx context.Context, u tg.Update) {
 	case text == "/unlink":
 		b.onUnlink(ctx, chatID, lang, T)
 	case text == "/help":
-		b.send(chatID, T.HelpHeader+"\n"+T.HelpBody, tg.RemoveKB())
+		b.onHelp(ctx, chatID, lang, T)
 	default:
 		// свободный текст: шаг регистрации или подсказка
 		s := b.sess(chatID)
@@ -139,7 +141,8 @@ func (b *Bot) handle(ctx context.Context, u tg.Update) {
 		if stage == "birth" {
 			if text == "/skip" {
 				b.dropSess(chatID)
-				b.send(chatID, T.HelpHeader+"\n"+T.HelpBody, tg.RemoveKB())
+				b.sendRich(chatID, helpRich(lang, T), tg.RemoveKB())
+				b.sendMenu(chatID, lang, T)
 				return
 			}
 			b.saveBirth(ctx, chatID, lang, T, text)
@@ -169,13 +172,105 @@ func (b *Bot) send(chatID int64, text string, markup *tg.ReplyMarkup) {
 	_ = b.tg.SendMessage(ctx, chatID, text, markup)
 }
 
+// sendRich — rich-сообщение с автоматическим фолбэком.
+func (b *Bot) sendRich(chatID int64, html string, markup *tg.ReplyMarkup) {
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	_ = b.tg.SendRichOrFallback(ctx, chatID, html, markup)
+}
+
+// sendMenu — постоянное quick-menu (inline-кнопки под сообщением).
+func (b *Bot) sendMenu(chatID int64, lang string, T i18n.Msgs) {
+	b.send(chatID, T.MenuConditions+" · "+T.MenuRate+" · "+T.MenuForecast, quickMenu(T))
+}
+
+func quickMenu(T i18n.Msgs) *tg.ReplyMarkup {
+	return tg.InlineKB([]tg.InlineButton{
+		{Text: T.MenuConditions, Data: "cond"},
+		{Text: T.MenuRate, Data: "rate"},
+		{Text: T.MenuForecast, Data: "fc"},
+	})
+}
+
+// helpRich — rich-версия справки (после регистрации/skip).
+func helpRich(lang string, T i18n.Msgs) string {
+	ru := i18n.Norm(lang) == "ru"
+	h, _ := tg.Heading(2, T.HelpHeader)
+	items := []string{
+		tg.UnsafeRaw(tg.Bold("/conditions") + " — " + condWhat(ru)),
+		tg.UnsafeRaw(tg.Bold("/rate") + " — " + rateWhat(ru)),
+		tg.UnsafeRaw(tg.Bold("/forecast") + " — " + fcWhat(ru)),
+		tg.UnsafeRaw(tg.Bold("/horoscope") + " — " + horoWhat(ru)),
+	}
+	return h + tg.ListBullet(items) + tg.Paragraph(ready(ru))
+}
+
+func condWhat(ru bool) string {
+	if ru {
+		return "качество дня прямо сейчас"
+	}
+	return "day quality right now"
+}
+
+func rateWhat(ru bool) string {
+	if ru {
+		return "оценить самочувствие 0–100"
+	}
+	return "rate how you feel 0–100"
+}
+
+func fcWhat(ru bool) string {
+	if ru {
+		return "прогноз на завтра"
+	}
+	return "tomorrow's forecast"
+}
+
+func horoWhat(ru bool) string {
+	if ru {
+		return "твой гороскоп"
+	}
+	return "your horoscope"
+}
+
+func ready(ru bool) string {
+	if ru {
+		return "Готов! Жми кнопки ниже 👇"
+	}
+	return "Ready! Tap the buttons below 👇"
+}
+
 func (b *Bot) client(tok string) *api.Client { return api.NewClient(b.api, tok) }
 
 // ---- /start ----
 
+// welcomeRich — rich-приветствие нового пользователя (прототип A).
+func welcomeRich(lang string, T i18n.Msgs) string {
+	ru := i18n.Norm(lang) == "ru"
+	h, _ := tg.Heading(1, T.WelcomeNew)
+	p1, p2 := welcomeTexts(ru)
+	items := []string{
+		tg.UnsafeRaw(tg.Bold("/conditions") + " — " + condWhat(ru)),
+		tg.UnsafeRaw(tg.Bold("/rate") + " — " + rateWhat(ru)),
+		tg.UnsafeRaw(tg.Bold("/forecast") + " — " + fcWhat(ru)),
+	}
+	return h + tg.Paragraph(p1) + tg.Paragraph(p2) + tg.ListBullet(items) + tg.Paragraph(T.AskName)
+}
+
+func welcomeTexts(ru bool) (string, string) {
+	if ru {
+		return "Я слежу за всем, что природа делает с твоим самочувствием: погодой и скачками давления, качеством воздуха и пыльцой, магнитными бурями — даже фазами Луны.",
+			"Каждый день я оцениваю качество дня по шкале 0–100, учусь на твоих оценках и предсказываю, как ты будешь чувствовать себя завтра."
+	}
+	return "I track everything nature does to your well-being: weather and pressure jumps, air quality and pollen, geomagnetic storms — even the phases of the Moon.",
+		"Every day I score the day 0–100, learn from your ratings, and predict how you'll feel tomorrow."
+}
+
 func (b *Bot) onStart(ctx context.Context, chatID int64, lang string, T i18n.Msgs) {
 	if c, ok := b.st.Get(chatID); ok {
-		b.send(chatID, fmt.Sprintf(T.WelcomeLinked, c.Name), tg.RemoveKB())
+		h, _ := tg.Heading(1, fmt.Sprintf(T.WelcomeLinked, c.Name))
+		b.sendRich(chatID, h+tg.Paragraph(ready(i18n.Norm(lang) == "ru")), tg.RemoveKB())
+		b.sendMenu(chatID, lang, T)
 		return
 	}
 	s := b.sess(chatID)
@@ -183,7 +278,7 @@ func (b *Bot) onStart(ctx context.Context, chatID int64, lang string, T i18n.Msg
 	s.stage = "name"
 	s.locale = i18n.Norm(lang)
 	b.mu.Unlock()
-	b.send(chatID, T.WelcomeNew+"\n\n"+T.AskName, tg.RemoveKB())
+	b.sendRich(chatID, welcomeRich(lang, T), tg.RemoveKB())
 }
 
 // ---- геопозиция ----
@@ -218,7 +313,14 @@ func (b *Bot) onLocation(ctx context.Context, chatID int64, lang string, loc *tg
 		return
 	}
 	b.dropSess(chatID)
-	b.send(chatID, fmt.Sprintf(T.Linked, u.ID, u.Timezone, tok), nil)
+	// rich-подтверждение профиля (заголовок + пояс + токен)
+	ru := i18n.Norm(lang) == "ru"
+	h, _ := tg.Heading(2, T.Linked)
+	tzLine := fmt.Sprintf("%s: %s", timeZoneWord(ru), u.Timezone)
+	tokLine := tokenLine(ru)
+	html := h + tg.Paragraph(tzLine) +
+		"<p>" + tg.UnsafeRaw(tokLine+" "+tg.Code(tok)) + "</p>"
+	b.sendRich(chatID, html, nil)
 	// мягкий шаг: дата рождения
 	s2 := b.sess(chatID)
 	b.mu.Lock()
@@ -226,6 +328,20 @@ func (b *Bot) onLocation(ctx context.Context, chatID int64, lang string, loc *tg
 	s2.name = name
 	b.mu.Unlock()
 	b.send(chatID, T.AskBirthDate, tg.ReplyKB([]tg.ReplyButton{{Text: skipBtn(lang)}}))
+}
+
+func timeZoneWord(ru bool) string {
+	if ru {
+		return "Часовой пояс"
+	}
+	return "Time zone"
+}
+
+func tokenLine(ru bool) string {
+	if ru {
+		return "Твой API-токен (сохрани его):"
+	}
+	return "Your API token (keep it safe):"
 }
 
 // ---- /rate ----
@@ -257,14 +373,21 @@ func (b *Bot) onRate(ctx context.Context, chatID int64, lang string, T i18n.Msgs
 	b.send(chatID, T.AskRating, tg.InlineKB(rateRow(lang)))
 }
 
+// postRate — rich-подтверждение оценки (прототип D).
 func (b *Bot) postRate(ctx context.Context, chatID int64, lang string, T i18n.Msgs, c *state.Chat, v int) {
 	on, err := b.client(c.ApiToken).PostRating(ctx, c.UserID, v, "")
 	if err != nil {
 		b.send(chatID, fmt.Sprintf(T.Failed, err), nil)
 		return
 	}
-	b.send(chatID, fmt.Sprintf(T.Rated, v)+" "+fmt.Sprintf(T.RatedOn, on), nil)
+	head := UnsafeRawTxt(tg.Bold(fmt.Sprintf(T.Rated, v)) + " · " + fmt.Sprintf(T.RatedOn, on.RatedOn))
+	thanks := tg.Paragraph(tg.Italic(fmt.Sprintf(T.RatedThanks, on.ID)))
+	motiv := tg.Paragraph(tg.Italic(T.Motivators[time.Now().YearDay()%3]))
+	b.sendRich(chatID, head+thanks+tg.Divider()+motiv, nil)
 }
+
+// UnsafeRawTxt — синоним для читаемости (составной абзац).
+func UnsafeRawTxt(html string) string { return "<p>" + html + "</p>" }
 
 func (b *Bot) onCallback(ctx context.Context, cb *tg.CallbackQ) {
 	if cb.Message == nil || cb.Message.Chat == nil {
@@ -287,11 +410,25 @@ func (b *Bot) onCallback(ctx context.Context, cb *tg.CallbackQ) {
 			}
 		}
 		b.send(chatID, T.NotLinked, nil)
+		return
+	}
+	switch cb.Data {
+	case "cond":
+		b.onConditions(ctx, chatID, lang, T)
+	case "fc":
+		b.onForecast(ctx, chatID, lang, T)
+	case "rate":
+		if _, ok := b.st.Get(chatID); ok {
+			b.send(chatID, T.AskRating, tg.InlineKB(rateRow(lang)))
+		} else {
+			b.send(chatID, T.NotLinked, nil)
+		}
 	}
 }
 
 // ---- /conditions ----
 
+// onConditions — rich-карточка дня (прототип B).
 func (b *Bot) onConditions(ctx context.Context, chatID int64, lang string, T i18n.Msgs) {
 	c, ok := b.st.Get(chatID)
 	if !ok {
@@ -308,29 +445,104 @@ func (b *Bot) onConditions(ctx context.Context, chatID int64, lang string, T i18
 		b.send(chatID, T.NoConditions, nil)
 		return
 	}
-	var sb strings.Builder
-	fmt.Fprintf(&sb, T.ConditionsHdr, cs.DayIndex.Score)
+	ru := i18n.Norm(lang) == "ru"
+	h, _ := tg.Heading(1, fmt.Sprintf(T.ConditionsHdr, cs.DayIndex.Score))
+
+	// астро-строка курсивом
+	var astroLine string
+	if cs.Astro != nil {
+		astroLine = tg.Paragraph(tg.Italic(fmt.Sprintf(astroLineFmt(ru),
+			i18n.SignEmoji(lang, cs.Astro.SunSign),
+			i18n.PhaseLabel(lang, cs.Astro.MoonPhase),
+			cs.Astro.MoonIllumination*100, cs.Astro.RetroCount)))
+	}
+
+	// таблица условий — только непустые секции
+	var rows [][]string
+	if ru {
+		rows = append(rows, []string{"Показатель", "Значение"})
+	} else {
+		rows = append(rows, []string{"Metric", "Value"})
+	}
 	if cs.Weather != nil {
-		fmt.Fprintf(&sb, "\n🌡 %.1f °C · 💧 %.0f%% · 📊 %.0f гПа (тренд %+.1f/3ч)",
-			cs.Weather.TemperatureC, cs.Weather.HumidityPct,
-			cs.Weather.PressureMSLHpa, cs.Weather.PressureTrend3h)
-		fmt.Fprintf(&sb, "\n💨 %.0f км/ч · ☀️ UV %.1f", cs.Weather.WindSpeedKmh, cs.Weather.UVIndex)
+		w := cs.Weather
+		rows = append(rows,
+			[]string{"🌡 " + tempWord(ru), fmt.Sprintf("%+.1f °C", w.TemperatureC)},
+			[]string{"💧 " + humWord(ru), fmt.Sprintf("%.0f %%", w.HumidityPct)},
+			[]string{"⏲ " + pressWord(ru), fmt.Sprintf(pressValFmt(ru), w.PressureMSLHpa, w.PressureTrend3h)},
+			[]string{"💨 " + windWord(ru), fmt.Sprintf("%.0f км/ч", w.WindSpeedKmh)},
+			[]string{"☀️ " + uvWord(ru), fmt.Sprintf("%.1f", w.UVIndex)},
+		)
 	}
 	if cs.AirQuality != nil {
-		fmt.Fprintf(&sb, "\n🌫 EAQI %.0f · PM2.5 %.1f", cs.AirQuality.EuropeanAQI, cs.AirQuality.PM25)
+		rows = append(rows,
+			[]string{"🌫 EAQI", fmt.Sprintf("%.0f", cs.AirQuality.EuropeanAQI)},
+			[]string{"🌫 PM2.5", fmt.Sprintf("%.1f мкг/м³", cs.AirQuality.PM25)},
+		)
 	}
-	if cs.Astro != nil {
-		fmt.Fprintf(&sb, "\n🌙 %s (%.0f%%) · ♌ %s · ℞×%d",
-			i18n.PhaseLabel(lang, cs.Astro.MoonPhase), cs.Astro.MoonIllumination*100,
-			cs.Astro.SunSign, cs.Astro.RetroCount)
-	}
+	table := tg.Table(rows, tg.TableOpts{HeaderFirstRow: true, Striped: true, Bordered: true})
+
+	// факторы — раскрываемая цитата
+	var factors string
 	if len(cs.DayIndex.Factors) > 0 {
-		sb.WriteString("\n\n—")
+		var sb strings.Builder
+		sb.WriteString(T.FactorsTitle + "\n")
 		for _, f := range cs.DayIndex.Factors {
-			fmt.Fprintf(&sb, "\n%s: %s%.1f", i18n.FactorLabel(lang, f.Name), sign(f.Delta), f.Delta)
+			fmt.Fprintf(&sb, "• %s: %s%.1f\n", i18n.FactorLabel(lang, f.Name), sign(f.Delta), f.Delta)
 		}
+		factors = tg.Blockquote(strings.TrimSuffix(sb.String(), "\n"), true)
 	}
-	b.send(chatID, sb.String(), nil)
+
+	b.sendRich(chatID, h+astroLine+table+factors+tg.Footer(T.ConditionsFoot), nil)
+}
+
+func astroLineFmt(ru bool) string {
+	if ru {
+		return "☀️ Солнце в %s · 🌙 %s (%.0f%%) · ℞ ретроградных: %d"
+	}
+	return "☀️ Sun in %s · 🌙 %s (%.0f%%) · ℞ retrograde: %d"
+}
+
+func tempWord(ru bool) string {
+	if ru {
+		return "Температура"
+	}
+	return "Temperature"
+}
+
+func humWord(ru bool) string {
+	if ru {
+		return "Влажность"
+	}
+	return "Humidity"
+}
+
+func pressWord(ru bool) string {
+	if ru {
+		return "Давление"
+	}
+	return "Pressure"
+}
+
+func pressValFmt(ru bool) string {
+	if ru {
+		return "%.1f гПа (%+.1f/3ч)"
+	}
+	return "%.1f hPa (%+.1f/3h)"
+}
+
+func windWord(ru bool) string {
+	if ru {
+		return "Ветер"
+	}
+	return "Wind"
+}
+
+func uvWord(ru bool) string {
+	if ru {
+		return "УФ-индекс"
+	}
+	return "UV index"
 }
 
 func sign(v float64) string {
@@ -342,6 +554,7 @@ func sign(v float64) string {
 
 // ---- /forecast ----
 
+// onForecast — rich-прогноз (прототип C).
 func (b *Bot) onForecast(ctx context.Context, chatID int64, lang string, T i18n.Msgs) {
 	c, ok := b.st.Get(chatID)
 	if !ok {
@@ -354,11 +567,17 @@ func (b *Bot) onForecast(ctx context.Context, chatID int64, lang string, T i18n.
 		b.send(chatID, fmt.Sprintf(T.Failed, err), nil)
 		return
 	}
+	ru := i18n.Norm(lang) == "ru"
 	tm := f.Tomorrow
-	var sb strings.Builder
-	sb.WriteString(fmt.Sprintf(T.ForecastHdr, tm.Date))
-	phase := ""
-	retro := 0
+	h, _ := tg.Heading(1, fmt.Sprintf(T.ForecastHdr, tm.Date))
+
+	body := tg.Blockquote(fmt.Sprintf(T.ForecastBody,
+		f.Prediction.Value,
+		i18n.ConfidenceLabel(lang, f.Prediction.Confidence),
+		f.Prediction.Method,
+		f.Prediction.RangeLow, f.Prediction.RangeHigh), false)
+
+	phase, retro := "", 0
 	if tm.Astro != nil {
 		phase = i18n.PhaseLabel(lang, tm.Astro.MoonPhase)
 		retro = tm.Astro.RetroCount
@@ -367,15 +586,58 @@ func (b *Bot) onForecast(ctx context.Context, chatID int64, lang string, T i18n.
 	if tm.DayIndex != nil {
 		di = tm.DayIndex.Score
 	}
-	fmt.Fprintf(&sb, "\n"+T.ForecastBody,
-		f.Prediction.Value, i18n.ConfidenceLabel(lang, f.Prediction.Confidence),
-		f.Prediction.Method, f.Prediction.RangeLow, f.Prediction.RangeHigh,
-		f.Model.Samples, f.Model.R2, tm.TempMinC, tm.TempMaxC, di, phase, retro)
-	b.send(chatID, sb.String(), nil)
+	var rows [][]string
+	if ru {
+		rows = append(rows, []string{"Завтра", "Прогноз"})
+	} else {
+		rows = append(rows, []string{"Tomorrow", "Forecast"})
+	}
+	rows = append(rows,
+		[]string{"🌡 " + tempWord(ru), fmt.Sprintf("%.1f…%.1f °C", tm.TempMinC, tm.TempMaxC)},
+		[]string{"✨ " + dayIdxWord(ru), fmt.Sprintf("%.1f", di)},
+		[]string{"🌙 " + moonWord(ru), phase},
+		[]string{"℞ " + retroWord(ru), fmt.Sprintf("%d", retro)},
+	)
+	table := tg.Table(rows, tg.TableOpts{HeaderFirstRow: true, Striped: true, Bordered: true})
+
+	how := tg.Details(howSummary(ru),
+		fmt.Sprintf(T.ForecastHow, f.Model.Samples)+"\n"+
+			fmt.Sprintf(T.ComingTomorrow, 5), false)
+
+	b.sendRich(chatID, h+body+table+how, nil)
+}
+
+func dayIdxWord(ru bool) string {
+	if ru {
+		return "Индекс дня"
+	}
+	return "Day index"
+}
+
+func moonWord(ru bool) string {
+	if ru {
+		return "Луна"
+	}
+	return "Moon"
+}
+
+func retroWord(ru bool) string {
+	if ru {
+		return "Ретроградных"
+	}
+	return "Retrograde"
+}
+
+func howSummary(ru bool) string {
+	if ru {
+		return "Как считается 🧮"
+	}
+	return "How it's computed 🧮"
 }
 
 // ---- /horoscope ----
 
+// onHoroscope — rich-гороскоп (прототип E).
 func (b *Bot) onHoroscope(ctx context.Context, chatID int64, lang string, T i18n.Msgs) {
 	c, ok := b.st.Get(chatID)
 	if !ok {
@@ -388,12 +650,13 @@ func (b *Bot) onHoroscope(ctx context.Context, chatID int64, lang string, T i18n
 		b.send(chatID, fmt.Sprintf(T.Failed, err), nil)
 		return
 	}
-	b.send(chatID, fmt.Sprintf(T.HoroscopeHdr, strings.ToUpper(h.Sign[:1])+h.Sign[1:], h.Horoscope.Date)+
-		"\n"+h.Horoscope.Horoscope, nil)
+	hdr, _ := tg.Heading(1, fmt.Sprintf(T.HoroscopeHdr, i18n.SignEmoji(lang, h.Sign), h.Horoscope.Date))
+	b.sendRich(chatID, hdr+tg.Blockquote(h.Horoscope.Horoscope, false)+tg.Footer(T.HoroscopeFoot), nil)
 }
 
 // ---- /profile ----
 
+// onProfile — rich-профиль (прототип F).
 func (b *Bot) onProfile(ctx context.Context, chatID int64, lang string, T i18n.Msgs) {
 	c, ok := b.st.Get(chatID)
 	if !ok {
@@ -410,15 +673,16 @@ func (b *Bot) onProfile(ctx context.Context, chatID int64, lang string, T i18n.M
 		b.send(chatID, T.ProfileLow, nil)
 		return
 	}
-	var sb strings.Builder
-	sb.WriteString(T.ProfileHdr)
+	h, _ := tg.Heading(1, T.ProfileHdr)
+	var items []string
 	for i, f := range p.Factors {
 		if i >= 5 {
 			break
 		}
-		fmt.Fprintf(&sb, "\n%d. %s — impact %.2f", i+1, f.Label, f.Impact)
+		items = append(items, tg.UnsafeRaw(tg.Bold(f.Label)+" — impact "+fmt.Sprintf("%.2f", f.Impact)))
 	}
-	b.send(chatID, sb.String(), nil)
+	foot := tg.Paragraph(tg.Italic(fmt.Sprintf(T.ProfileFoot, p.Count)))
+	b.sendRich(chatID, h+tg.ListOrdered(items, 1)+foot, nil)
 }
 
 // ---- /export ----
@@ -474,7 +738,9 @@ func (b *Bot) saveBirth(ctx context.Context, chatID int64, lang string, T i18n.M
 		return
 	}
 	b.dropSess(chatID)
-	b.send(chatID, fmt.Sprintf(T.BirthSaved, u.SunSign), tg.RemoveKB())
+	h, _ := tg.Heading(2, fmt.Sprintf(T.BirthSaved, i18n.SignEmoji(lang, u.SunSign)))
+	b.sendRich(chatID, h+tg.Paragraph(ready(i18n.Norm(lang) == "ru")), tg.RemoveKB())
+	b.sendMenu(chatID, lang, T)
 }
 
 // ---- /digest ----
@@ -517,6 +783,17 @@ func (b *Bot) onUnlink(ctx context.Context, chatID int64, lang string, T i18n.Ms
 	b.send(chatID, T.Unlinked, tg.RemoveKB())
 }
 
+// ---- /help ----
+
+func (b *Bot) onHelp(ctx context.Context, chatID int64, lang string, T i18n.Msgs) {
+	if _, ok := b.st.Get(chatID); ok {
+		b.sendRich(chatID, helpRich(lang, T), tg.RemoveKB())
+		b.sendMenu(chatID, lang, T)
+		return
+	}
+	b.send(chatID, T.HelpHeader+"\n"+T.HelpBody, tg.RemoveKB())
+}
+
 // ---- дайджест-тикер ----
 
 // RunDigest — раз в минуту проверяет всем ли чатам пора послать
@@ -534,6 +811,7 @@ func (b *Bot) RunDigest(ctx context.Context) {
 	}
 }
 
+// digestPass — rich-дайджест (прототип G).
 func (b *Bot) digestPass(ctx context.Context) {
 	for _, c := range b.st.All() {
 		if c.DigestHour < 0 {
@@ -561,8 +839,21 @@ func (b *Bot) digestPass(ctx context.Context) {
 		if err != nil || cs.DayIndex == nil {
 			continue // попробуем на следующем тике
 		}
-		msg := fmt.Sprintf(T.DigestMorning, c.Name, cs.DayIndex.Score) + "\n" + T.DigestPrompt
-		b.send(c.ChatID, msg, nil)
+		h, _ := tg.Heading(1, fmt.Sprintf(T.DigestMorning, c.Name, cs.DayIndex.Score))
+		var quote string
+		if len(cs.DayIndex.Factors) > 0 {
+			var sb strings.Builder
+			for i, f := range cs.DayIndex.Factors {
+				if i >= 3 {
+					break
+				}
+				fmt.Fprintf(&sb, "• %s: %s%.1f\n", i18n.FactorLabel(c.Locale, f.Name), sign(f.Delta), f.Delta)
+			}
+			quote = tg.Blockquote(strings.TrimSuffix(sb.String(), "\n"), false)
+		}
+		html := h + quote + tg.Paragraph(T.DigestPrompt) +
+			tg.Paragraph(tg.Italic(T.DigestFoot))
+		b.sendRich(c.ChatID, html, nil)
 		_ = b.st.Update(c.ChatID, func(ch *state.Chat) { ch.LastDigestOn = today })
 	}
 }

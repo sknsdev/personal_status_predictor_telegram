@@ -236,20 +236,20 @@ func (c *Client) Conditions(ctx context.Context, userID int64) (*Conditions, err
 	return &cs, json.Unmarshal(raw, &cs)
 }
 
-func (c *Client) PostRating(ctx context.Context, userID int64, value int, ratedAt string) (string, error) {
+func (c *Client) PostRating(ctx context.Context, userID int64, value int, ratedAt string) (*Rating, error) {
 	body := map[string]any{"value": value}
 	if ratedAt != "" {
 		body["rated_at"] = ratedAt
 	}
 	raw, err := c.do(ctx, "POST", "/api/v1/users/"+strconv.FormatInt(userID, 10)+"/ratings", body)
 	if err != nil {
-		return "", err
+		return nil, err
 	}
 	var r Rating
 	if err := json.Unmarshal(raw, &r); err != nil {
-		return "", err
+		return nil, err
 	}
-	return r.RatedOn, nil
+	return &r, nil
 }
 
 func (c *Client) ListRatings(ctx context.Context, userID int64) ([]Rating, error) {

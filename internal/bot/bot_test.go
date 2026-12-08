@@ -78,8 +78,9 @@ func TestStartAsksName(t *testing.T) {
 	b.handle(context.Background(), tg.Update{Message: &tg.Message{
 		Chat: &tg.Chat{ID: 100}, From: &tg.User{LanguageCode: "ru"},
 		Text: "/start"}})
-	if len(*calls) == 0 || !strings.Contains((*calls)[len(*calls)-1], "sendMessage") {
-		t.Fatalf("expected sendMessage, got %v", *calls)
+	last := (*calls)[len(*calls)-1]
+	if !strings.Contains(last, "sendMessage") && !strings.Contains(last, "sendRichMessage") {
+		t.Fatalf("expected sendMessage or sendRichMessage, got %v", *calls)
 	}
 	s := b.sess(100)
 	if s.stage != "name" {

@@ -5,3 +5,5 @@ telegram_state.json
 *.out
 .idea/
 .vscode/
+.tg-rich/
+node_modules/
