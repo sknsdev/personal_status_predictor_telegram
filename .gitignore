@@ -1,0 +1,7 @@
+*.exe
+telegram_state.json
+.env
+*.test
+*.out
+.idea/
+.vscode/
