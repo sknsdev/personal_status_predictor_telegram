@@ -40,6 +40,16 @@ func main() {
 	log.Printf("psp telegram bot: api=%s state=%s chats=%d", apiURL, statePath, len(st.All()))
 
 	tgc := tg.NewClient(token)
+
+	// fail-fast: проверяем токен до входа в polling-цикл
+	meCtx, meCancel := context.WithTimeout(context.Background(), 15*time.Second)
+	me, err := tgc.GetMe(meCtx)
+	meCancel()
+	if err != nil {
+		log.Fatalf("token check failed (PSP_BOT_TOKEN неверен?): %v", err)
+	}
+	log.Printf("authorized as @%s (id %d)", me.Username, me.ID)
+
 	b := bot.New(tgc, apiURL, st, pollSec)
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)

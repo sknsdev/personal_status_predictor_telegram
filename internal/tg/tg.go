@@ -35,6 +35,19 @@ func NewClient(token string) *Client {
 // SetBaseURL — для тестов (mock-сервер).
 func (c *Client) SetBaseURL(u string) { c.base = u }
 
+// GetMe — проверка токена и имя бота (fail-fast при запуске).
+func (c *Client) GetMe(ctx context.Context) (*User, error) {
+	raw, err := c.call(ctx, "getMe", nil)
+	if err != nil {
+		return nil, err
+	}
+	var me User
+	if err := json.Unmarshal(raw, &me); err != nil {
+		return nil, fmt.Errorf("tg getMe: %w", err)
+	}
+	return &me, nil
+}
+
 func (c *Client) call(ctx context.Context, method string, payload any) (json.RawMessage, error) {
 	body, err := json.Marshal(payload)
 	if err != nil {

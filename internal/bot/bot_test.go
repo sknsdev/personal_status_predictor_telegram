@@ -197,6 +197,27 @@ func TestI18nNorm(t *testing.T) {
 	}
 }
 
+func TestGetMe(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if !strings.Contains(r.URL.Path, "TESTTOKEN") {
+			t.Errorf("token missing in path: %s", r.URL.Path)
+		}
+		w.Header().Set("Content-Type", "application/json")
+		fmt.Fprintf(w, `{"ok":true,"result":{"id":42,"is_bot":true,"first_name":"PSP","username":"psp_conditions_bot"}}`)
+	}))
+	defer srv.Close()
+	c := tg.NewClient("TESTTOKEN")
+	c.SetBaseURL(srv.URL)
+	ctx := context.Background()
+	me, err := c.GetMe(ctx)
+	if err != nil {
+		t.Fatalf("GetMe: %v", err)
+	}
+	if me.Username != "psp_conditions_bot" || me.ID != 42 {
+		t.Fatalf("me = %+v", me)
+	}
+}
+
 func TestDigestPass(t *testing.T) {
 	b, calls := newTestBot(t)
 	ctx := context.Background()
