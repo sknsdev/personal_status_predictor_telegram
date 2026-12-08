@@ -1,0 +1,11 @@
+.git
+.env
+bin/
+*.exe
+*.test
+*.out
+.idea
+.vscode
+telegram_state.json
+.tg-rich
+node_modules
