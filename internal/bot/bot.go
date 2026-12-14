@@ -6,6 +6,7 @@ package bot
 import (
 	"context"
 	"fmt"
+	"log"
 	"math"
 	"sort"
 	"strconv"
@@ -19,6 +20,13 @@ import (
 	"pspbot/internal/tg"
 )
 
+// Дефолтные часы напоминаний: новые регистрации получают их включёнными,
+// легаси-чатам предлагаем включить через rem-оффер.
+const (
+	defDigestHour = 8
+	defRateHour   = 21
+)
+
 type Bot struct {
 	tg   *tg.Client
 	api  string // базовый URL PSP-бэкенда
@@ -30,6 +38,11 @@ type Bot struct {
 
 	// now — источник времени (переопределяется в тестах).
 	now func() time.Time
+
+	// loadTZ — загрузчик таймзон (переопределяется в тестах); в проде
+	// time.LoadLocation — база зон встроена в бинарник через time/tzdata.
+	loadTZ   func(name string) (*time.Location, error)
+	tzWarned map[int64]bool // чаты, чья ошибка таймзоны уже залогирована
 }
 
 type session struct {
@@ -43,6 +56,8 @@ func New(tgc *tg.Client, apiBase string, st *state.Store, pollSec int) *Bot {
 		tg: tgc, api: apiBase, st: st, poll: pollSec,
 		sessions: map[int64]*session{},
 		now:      time.Now,
+		loadTZ:   time.LoadLocation,
+		tzWarned: map[int64]bool{},
 	}
 }
 
@@ -107,6 +122,9 @@ func (b *Bot) handle(ctx context.Context, u tg.Update) {
 	}
 
 	text := strings.TrimSpace(m.Text)
+	// Легаси-оффер: один раз предлагаем включить напоминания чатам,
+	// зарегистрированным до того, как напоминания появились.
+	b.maybeRemOffer(chatID, T)
 	switch {
 	case text == "/start" || text == "/start@psp_status_bot":
 		b.onStart(ctx, chatID, lang, T)
@@ -385,7 +403,9 @@ func (b *Bot) onLocation(ctx context.Context, chatID int64, lang string, loc *tg
 	}
 	chat := &state.Chat{
 		ChatID: chatID, UserID: u.ID, ApiToken: tok, Name: u.Name,
-		Locale: i18n.Norm(lang), DigestHour: -1, RateHour: -1,
+		Locale:     i18n.Norm(lang),
+		DigestHour: defDigestHour, RateHour: defRateHour,
+		RemOffered: true, // дефолты уже включены — легаси-оффер не нужен
 	}
 	if err := b.st.Put(chat); err != nil {
 		b.send(chatID, fmt.Sprintf(T.Failed, err), nil)
@@ -399,6 +419,7 @@ func (b *Bot) onLocation(ctx context.Context, chatID int64, lang string, loc *tg
 	tokLine := tokenLine(ru)
 	html := h + tg.Paragraph(tzLine) +
 		"<p>" + tg.UnsafeRaw(tokLine+" "+tg.Code(tok)) + "</p>"
+	html += tg.Paragraph(T.RemindersDefault)
 	b.sendRich(chatID, html, nil)
 	// мягкий шаг: дата рождения
 	s2 := b.sess(chatID)
@@ -633,6 +654,27 @@ func (b *Bot) onCallback(ctx context.Context, cb *tg.CallbackQ) {
 		} else {
 			b.send(chatID, T.NotLinked, nil)
 		}
+	case "rem:on":
+		if _, ok2 := b.st.Get(chatID); !ok2 {
+			b.send(chatID, T.NotLinked, nil)
+			return
+		}
+		if err := b.st.Update(chatID, func(ch *state.Chat) {
+			ch.DigestHour = defDigestHour
+			ch.RateHour = defRateHour
+			ch.RemOffered = true
+		}); err != nil {
+			b.send(chatID, fmt.Sprintf(T.Failed, err), nil)
+			return
+		}
+		b.send(chatID, T.RemOn, nil)
+	case "rem:off":
+		if _, ok2 := b.st.Get(chatID); !ok2 {
+			b.send(chatID, T.NotLinked, nil)
+			return
+		}
+		_ = b.st.Update(chatID, func(ch *state.Chat) { ch.RemOffered = true })
+		b.send(chatID, T.RemOffAck, nil)
 	}
 }
 
@@ -654,11 +696,34 @@ func (b *Bot) onSettings(ctx context.Context, chatID int64, lang string, T i18n.
 		rateState = fmt.Sprintf("%02d:00", c.RateHour)
 	}
 	msg := fmt.Sprintf(T.SettingsMsg, b.chatTZ(ctx, c), digestState, rateState)
+	msg += "\n\n" + T.SettingsTZHint
 	kb := tg.InlineKB([]tg.InlineButton{
 		{Text: T.BtnSetDigest, Data: "setmd"},
 		{Text: T.BtnSetEvening, Data: "setev"},
 	})
 	b.send(chatID, msg, kb)
+}
+
+// maybeRemOffer — легаси-чатам со всеми выключенными напоминаниями один раз
+// предлагаем включить дайджест и вечернюю оценку (rem:on/rem:off). Дефолт
+// «выключено» у регистраций старой версии молча не трогаем.
+func (b *Bot) maybeRemOffer(chatID int64, T i18n.Msgs) {
+	c, ok := b.st.Get(chatID)
+	if !ok || c.RemOffered {
+		return
+	}
+	if c.DigestHour >= 0 || c.RateHour > 0 {
+		return // уже есть активные напоминания — не навязываем
+	}
+	// помечаем ДО отправки: оффер приходит ровно один раз
+	if err := b.st.Update(chatID, func(ch *state.Chat) { ch.RemOffered = true }); err != nil {
+		return
+	}
+	kb := tg.InlineKB([]tg.InlineButton{
+		{Text: T.BtnRemOn, Data: "rem:on"},
+		{Text: T.BtnRemOff, Data: "rem:off"},
+	})
+	b.send(chatID, T.RemOffer, kb)
 }
 
 // chatTZ — часовой пояс чата по профилю пользователя бэкенда.
@@ -1114,10 +1179,21 @@ func (b *Bot) RunDigest(ctx context.Context) {
 		case <-ctx.Done():
 			return
 		case <-ticker.C:
-			b.digestPass(ctx)
-			b.ratePass(ctx)
+			b.safePass(ctx, "digestPass", b.digestPass)
+			b.safePass(ctx, "ratePass", b.ratePass)
 		}
 	}
+}
+
+// safePass — гасит панику прохода планировщика: падение логируется,
+// но минутный тикер продолжает работать.
+func (b *Bot) safePass(ctx context.Context, name string, pass func(context.Context)) {
+	defer func() {
+		if r := recover(); r != nil {
+			log.Printf("psp bot: scheduler %s panicked: %v", name, r)
+		}
+	}()
+	pass(ctx)
 }
 
 // digestPass — утренний дайджест: индекс + настроение + топ-факторы.
@@ -1129,10 +1205,11 @@ func (b *Bot) digestPass(ctx context.Context) {
 		// местное время чата берём из профиля пользователя бэкенда
 		u, err := b.client(c.ApiToken).GetUser(ctx, c.UserID)
 		if err != nil {
+			log.Printf("digestPass: chat %d: get user: %v", c.ChatID, err)
 			continue
 		}
-		loc, err := time.LoadLocation(tzOrUTC(u.Timezone))
-		if err != nil {
+		loc, okLoc := b.loadLoc(c.ChatID, u.Timezone)
+		if !okLoc {
 			continue
 		}
 		now := b.now().In(loc)
@@ -1146,6 +1223,9 @@ func (b *Bot) digestPass(ctx context.Context) {
 		T := i18n.Get(c.Locale)
 		cs, err := b.client(c.ApiToken).Conditions(ctx, c.UserID)
 		if err != nil || cs.DayIndex == nil {
+			if err != nil {
+				log.Printf("digestPass: chat %d: conditions: %v (retry next tick)", c.ChatID, err)
+			}
 			continue // попробуем на следующем тике
 		}
 		h, _ := tg.Heading(1, fmt.Sprintf(T.DigestMorningName, c.Name))
@@ -1180,10 +1260,11 @@ func (b *Bot) ratePass(ctx context.Context) {
 		}
 		u, err := b.client(c.ApiToken).GetUser(ctx, c.UserID)
 		if err != nil {
+			log.Printf("ratePass: chat %d: get user: %v", c.ChatID, err)
 			continue
 		}
-		loc, err := time.LoadLocation(tzOrUTC(u.Timezone))
-		if err != nil {
+		loc, okLoc := b.loadLoc(c.ChatID, u.Timezone)
+		if !okLoc {
 			continue
 		}
 		now := b.now().In(loc)
@@ -1206,4 +1287,25 @@ func tzOrUTC(tz string) string {
 		return "UTC"
 	}
 	return tz
+}
+
+// loadLoc — таймзона чата с однократным логом ошибки: молчаливый continue
+// при битой зоне был первопричиной «напоминания не приходят» на проде
+// (alpine-контейнер без tzdata); теперь база зон встроена в бинарник,
+// а остаточная ошибка видна в логе один раз на чат, не каждый тик.
+func (b *Bot) loadLoc(chatID int64, tz string) (*time.Location, bool) {
+	loc, err := b.loadTZ(tzOrUTC(tz))
+	if err == nil {
+		return loc, true
+	}
+	b.mu.Lock()
+	warned := b.tzWarned[chatID]
+	if !warned {
+		b.tzWarned[chatID] = true
+	}
+	b.mu.Unlock()
+	if !warned {
+		log.Printf("psp bot: chat %d: cannot load timezone %q: %v — reminders stalled", chatID, tz, err)
+	}
+	return nil, false
 }

@@ -543,3 +543,176 @@ func TestHistoryMenu(t *testing.T) {
 		t.Fatalf("history HTML = %q", html)
 	}
 }
+
+// ---- напоминания: дефолты, легаси-оффер, устойчивость планировщика ----
+
+// (8) Регистрация: напоминания включены по умолчанию (8/21) и упомянуты
+// в тексте завершения регистрации; повторный оффер не нужен.
+func TestRegistrationDefaultReminders(t *testing.T) {
+	b, calls := newTestBot(t)
+	ctx := context.Background()
+	b.handle(ctx, upd(600, "ru", "/start"))
+	b.handle(ctx, upd(600, "ru", "Vasya"))
+	b.handle(ctx, tg.Update{Message: &tg.Message{
+		Chat: &tg.Chat{ID: 600}, From: &tg.User{LanguageCode: "ru"},
+		Location: &tg.Location{Latitude: 55.75, Longitude: 37.62}}})
+	c, ok := b.st.Get(600)
+	if !ok {
+		t.Fatal("chat not linked")
+	}
+	if c.DigestHour != 8 || c.RateHour != 21 {
+		t.Fatalf("reminder defaults = digest %d rate %d, want 8/21", c.DigestHour, c.RateHour)
+	}
+	if !c.RemOffered {
+		t.Fatal("new registration must not need the legacy offer")
+	}
+	html := lastRichHTML(t, calls)
+	if !strings.Contains(html, "8:00") || !strings.Contains(html, "21:00") {
+		t.Fatalf("registration completion lacks reminder defaults:\n%s", html)
+	}
+}
+
+// (9) Легаси-чат с -1/-1 получает rem-оффер ровно один раз;
+// rem:on включает 8/21 с подтверждением.
+func TestLegacyRemOfferOnceAndOn(t *testing.T) {
+	b, calls := newTestBot(t)
+	ctx := context.Background()
+	T := i18n.Get("ru")
+	putChat(t, b, &state.Chat{ChatID: 610, UserID: 42, ApiToken: "tok123", Name: "Vasya", Locale: "ru", DigestHour: -1, RateHour: -1})
+
+	countOffers := func() int {
+		n := 0
+		for _, c := range *calls {
+			if strings.Contains(c.Body, "rem:on") {
+				n++
+			}
+		}
+		return n
+	}
+
+	b.handle(ctx, upd(610, "ru", T.BtnNow))
+	if n := countOffers(); n != 1 {
+		t.Fatalf("offers after first message = %d, want 1", n)
+	}
+	c, _ := b.st.Get(610)
+	if !c.RemOffered {
+		t.Fatal("RemOffered not set at offer time")
+	}
+	// оффер не повторяется на следующих сообщениях
+	b.handle(ctx, upd(610, "ru", T.BtnNow))
+	if n := countOffers(); n != 1 {
+		t.Fatalf("offers after second message = %d, want 1 (no repeats)", n)
+	}
+
+	// rem:on → 8/21 + подтверждение
+	b.handle(ctx, cbupd(610, "ru", "rem:on"))
+	c, _ = b.st.Get(610)
+	if c.DigestHour != 8 || c.RateHour != 21 {
+		t.Fatalf("after rem:on = digest %d rate %d, want 8/21", c.DigestHour, c.RateHour)
+	}
+	if !c.RemOffered {
+		t.Fatal("after rem:on = RemOffered false")
+	}
+	body := lastSendBody(t, calls)
+	if !strings.Contains(body.Text, "Готово") || !strings.Contains(body.Text, "21:00") {
+		t.Fatalf("rem:on confirmation = %q", body.Text)
+	}
+}
+
+// (10) «Не надо» (rem:off): RemOffered=true, часы не тронуты,
+// повторного оффера нет.
+func TestLegacyRemOff(t *testing.T) {
+	b, calls := newTestBot(t)
+	ctx := context.Background()
+	T := i18n.Get("ru")
+	putChat(t, b, &state.Chat{ChatID: 620, UserID: 42, ApiToken: "tok123", Name: "Vasya", Locale: "ru", DigestHour: -1, RateHour: -1})
+
+	b.handle(ctx, upd(620, "ru", T.BtnNow))
+	b.handle(ctx, cbupd(620, "ru", "rem:off"))
+	c, _ := b.st.Get(620)
+	if !c.RemOffered {
+		t.Fatal("rem:off must set RemOffered")
+	}
+	if c.DigestHour != -1 || c.RateHour != -1 {
+		t.Fatalf("rem:off changed hours: %+v", c)
+	}
+
+	before := len(*calls)
+	b.handle(ctx, upd(620, "ru", T.BtnNow))
+	for _, call := range (*calls)[before:] {
+		if strings.Contains(call.Body, "rem:on") {
+			t.Fatalf("repeat offer after rem:off: %s", call.Body)
+		}
+	}
+}
+
+// (11) ratePass: RateHour=21, местное 22:05 → вечерний вопрос + LastRateOn.
+func TestRatePassDefaultHour(t *testing.T) {
+	b, calls := newTestBot(t)
+	ctx := context.Background()
+	b.now = func() time.Time { return time.Date(2026, 12, 14, 22, 5, 0, 0, time.UTC) }
+	putChat(t, b, &state.Chat{ChatID: 630, UserID: 42, ApiToken: "tok123", Name: "Vasya", Locale: "ru", DigestHour: -1, RateHour: 21})
+
+	before := len(*calls)
+	b.ratePass(ctx)
+	if got := len(*calls) - before; got != 1 {
+		t.Fatalf("ratePass sent %d messages, want 1", got)
+	}
+	c, _ := b.st.Get(630)
+	if c.LastRateOn != "2026-12-14" {
+		t.Fatalf("LastRateOn = %q, want 2026-12-14", c.LastRateOn)
+	}
+}
+
+// (12) Паника в проходе планировщика гасится safePass и не валит цикл.
+func TestSafePassRecoversPanic(t *testing.T) {
+	b, _ := newTestBot(t)
+	b.safePass(context.Background(), "panicky", func(context.Context) { panic("boom") })
+	ran := false
+	b.safePass(context.Background(), "ok", func(context.Context) { ran = true })
+	if !ran {
+		t.Fatal("pass after panic not invoked — scheduler would be dead")
+	}
+	// реальные проходы переживают обёртку
+	putChat(t, b, &state.Chat{ChatID: 640, UserID: 42, ApiToken: "tok123", Name: "V", Locale: "ru", DigestHour: -1, RateHour: -1, RemOffered: true})
+	b.safePass(context.Background(), "digestPass", b.digestPass)
+	b.safePass(context.Background(), "ratePass", b.ratePass)
+}
+
+// (13) «⚙️ Настройки» заканчиваются подсказкой про местное время.
+func TestSettingsLocalTimeHint(t *testing.T) {
+	b, calls := newTestBot(t)
+	ctx := context.Background()
+	T := i18n.Get("ru")
+	putChat(t, b, &state.Chat{ChatID: 650, UserID: 42, ApiToken: "tok123", Locale: "ru", DigestHour: 8, RateHour: 21, RemOffered: true})
+	b.handle(ctx, upd(650, "ru", T.BtnSettings))
+	body := lastSendBody(t, calls)
+	if !strings.HasSuffix(strings.TrimSpace(body.Text), T.SettingsTZHint) {
+		t.Fatalf("settings text must end with local-time hint: %q", body.Text)
+	}
+}
+
+// (14) Битая таймзона (как alpine-контейнер без tzdata): сообщения не
+// уходят, паники нет; после починки зоны — уходят.
+func TestSchedulerBrokenTimezone(t *testing.T) {
+	b, calls := newTestBot(t)
+	ctx := context.Background()
+	b.now = func() time.Time { return time.Date(2026, 12, 14, 22, 5, 0, 0, time.UTC) }
+	b.loadTZ = func(string) (*time.Location, error) { return nil, fmt.Errorf("unknown time zone") }
+	putChat(t, b, &state.Chat{ChatID: 660, UserID: 42, ApiToken: "tok123", Name: "Vasya", Locale: "ru", DigestHour: 8, RateHour: 21, RemOffered: true})
+
+	before := len(*calls)
+	b.digestPass(ctx) // не паникует и не шлёт
+	b.ratePass(ctx)
+	b.ratePass(ctx) // второй тик: тот же молчаливый пропуск без паники
+	if got := len(*calls) - before; got != 0 {
+		t.Fatalf("scheduler sent %d messages with broken timezone, want 0", got)
+	}
+
+	// зона починена (как после встраивания time/tzdata) — сообщение уходит
+	b.loadTZ = time.LoadLocation
+	b.ratePass(ctx)
+	if got := len(*calls) - before; got != 1 {
+		t.Fatalf("after tz fix ratePass sent %d messages, want 1", got)
+	}
+}

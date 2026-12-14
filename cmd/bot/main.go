@@ -9,6 +9,12 @@ import (
 	"syscall"
 	"time"
 
+	// tzdata встраивает базу таймзон IANA прямо в бинарник (~800КБ):
+	// в alpine-контейнере нет /usr/share/zoneinfo, и без этого
+	// time.LoadLocation("Europe/Moscow") ошибся бы, а напоминания
+	// молча не уходили бы каждый тик.
+	_ "time/tzdata"
+
 	"pspbot/internal/bot"
 	"pspbot/internal/state"
 	"pspbot/internal/tg"

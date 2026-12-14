@@ -21,6 +21,8 @@ type Chat struct {
 	RateHour     int    `json:"rate_hour"`      // час вечерней оценки 0..23, -1 = выкл
 	// SeenIntro — показывалось ли вступление про индекс.
 	SeenIntro bool `json:"seen_intro"`
+	// RemOffered — предлагали ли уже включить напоминания (легаси-оффер).
+	RemOffered bool `json:"rem_offered"`
 }
 
 type Store struct {

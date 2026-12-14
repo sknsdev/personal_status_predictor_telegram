@@ -105,6 +105,15 @@ type Msgs struct {
 	DigestIndex       string // %.0f score, %s mood
 	DigestTop         string // %s joined factor labels
 	DigestEvening     string
+
+	// ---- напоминания: дефолты и легаси-оффер ----
+	RemindersDefault string // абзац о дефолтных напоминаниях в подтверждении регистрации
+	SettingsTZHint   string // нижняя строка-подсказка в «⚙️ Настройки»
+	RemOffer         string // легаси-оффер включения напоминаний
+	BtnRemOn         string // callback rem:on
+	BtnRemOff        string // callback rem:off
+	RemOn            string // подтверждение после rem:on
+	RemOffAck        string // ответ после rem:off
 }
 
 var cat = map[string]Msgs{
@@ -214,6 +223,15 @@ var cat = map[string]Msgs{
 		DigestIndex:       "Day quality index: %.0f/100 — %s.",
 		DigestTop:         "It's mostly shaped by: %s.",
 		DigestEvening:     "Have an easy day — I'll stop by this evening for your rating 🌙",
+
+		// напоминания: дефолты и легаси-оффер
+		RemindersDefault: "Every morning at 8:00 — your day digest; every evening at 21:00 — I'll ask how you feel. Change it: ⚙️ Settings.",
+		SettingsTZHint:   "Reminders arrive in your local time.",
+		RemOffer:         "New: reminders — a morning digest and an evening rating. Turn them on?",
+		BtnRemOn:         "Enable (8:00/21:00)",
+		BtnRemOff:        "No thanks",
+		RemOn:            "Done ✅ Every morning at 8:00 — your day digest; every evening at 21:00 — I'll ask how you feel. Change it: ⚙️ Settings.",
+		RemOffAck:        "OK, no reminders then. You can turn them on any time in ⚙️ Settings.",
 	},
 	"ru": {
 		WelcomeLinked: "С возвращением, %s! Снимок среды — в one tap.",
@@ -321,6 +339,15 @@ var cat = map[string]Msgs{
 		DigestIndex:       "Индекс качества дня: %.0f/100 — %s.",
 		DigestTop:         "Больше всего сегодня влияют: %s.",
 		DigestEvening:     "Пусть день будет лёгким — вечером загляну за вашей оценкой 🌙",
+
+		// напоминания: дефолты и легаси-оффер
+		RemindersDefault: "Каждое утро в 8:00 — сводка дня, вечером в 21:00 — спрошу самочувствие. Изменить: ⚙️ Настройки.",
+		SettingsTZHint:   "Напоминания приходят в ваше местное время.",
+		RemOffer:         "Появились напоминания: утренний дайджест и вечерняя оценка. Включить?",
+		BtnRemOn:         "Включить (8:00/21:00)",
+		BtnRemOff:        "Не надо",
+		RemOn:            "Готово ✅ Каждое утро в 8:00 — сводка дня, вечером в 21:00 — спрошу самочувствие. Изменить: ⚙️ Настройки.",
+		RemOffAck:        "Хорошо, напоминать не буду. Включить можно в любой момент: ⚙️ Настройки.",
 	},
 }
 
