@@ -274,17 +274,17 @@ func skipBtn(lang string) string {
 	return "Skip"
 }
 
-func (b *Bot) send(chatID int64, text string, markup *tg.ReplyMarkup) {
+func (b *Bot) send(chatID int64, text string, markup *tg.ReplyMarkup) error {
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
-	_ = b.tg.SendMessage(ctx, chatID, text, markup)
+	return b.tg.SendMessage(ctx, chatID, text, markup)
 }
 
 // sendRich — rich-сообщение с автоматическим фолбэком.
-func (b *Bot) sendRich(chatID int64, html string, markup *tg.ReplyMarkup) {
+func (b *Bot) sendRich(chatID int64, html string, markup *tg.ReplyMarkup) error {
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
-	_ = b.tg.SendRichOrFallback(ctx, chatID, html, markup)
+	return b.tg.SendRichOrFallback(ctx, chatID, html, markup)
 }
 
 // helpRich — rich-версия справки (после регистрации/skip).
@@ -1273,7 +1273,10 @@ func (b *Bot) digestPass(ctx context.Context) {
 			html += tg.Paragraph(T.IndexIntro)
 		}
 		html += tg.Paragraph(T.DigestEvening)
-		b.sendRich(c.ChatID, html, nil)
+		if err := b.sendRich(c.ChatID, html, nil); err != nil {
+			log.Printf("digestPass: chat %d: send failed: %v (retry next tick)", c.ChatID, err)
+			continue // день НЕ помечаем — повторим на следующем тике
+		}
 		_ = b.st.Update(c.ChatID, func(ch *state.Chat) {
 			ch.LastDigestOn = today
 			ch.SeenIntro = true
@@ -1306,8 +1309,11 @@ func (b *Bot) ratePass(ctx context.Context) {
 			continue
 		}
 		T := i18n.Get(c.Locale)
-		b.send(c.ChatID, fmt.Sprintf(T.RatePrompt, c.Name), qrateKB(T))
-		// помечаем день ПОСЛЕ отправки
+		if err := b.send(c.ChatID, fmt.Sprintf(T.RatePrompt, c.Name), qrateKB(T)); err != nil {
+			log.Printf("ratePass: chat %d: send failed: %v (retry next tick)", c.ChatID, err)
+			continue // день НЕ помечаем — повторим на следующем тике
+		}
+		// помечаем день только после успешной отправки
 		_ = b.st.Update(c.ChatID, func(ch *state.Chat) { ch.LastRateOn = today })
 	}
 }
