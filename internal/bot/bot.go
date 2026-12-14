@@ -859,7 +859,37 @@ func personalBlock(lang string, T i18n.Msgs, cs *api.Conditions) string {
 	} else {
 		html += tg.Paragraph(T.PersonalZeroNote)
 	}
+	// личная ML-поправка: учтена всегда (в personal_day_index), объясняем —
+	// как только модель набрала доверие, и честно говорим, что она учится.
+	if p.MlConfidence != "" && p.MlConfidence != "none" && p.MlSamples >= 8 {
+		html += tg.Paragraph(fmt.Sprintf(T.PersonalMlNote,
+			deltaStr(p.MlDelta), p.MlSamples, mlConfWord(lang, p.MlConfidence)))
+	} else if p.MlSamples > 0 && p.MlSamples < 8 {
+		html += tg.Paragraph(fmt.Sprintf(T.PersonalMlWait, p.MlSamples))
+	}
 	return html
+}
+
+// mlConfWord — доверие модели по-человечески.
+func mlConfWord(lang string, conf string) string {
+	ru := lang == "ru"
+	switch conf {
+	case "high":
+		if ru {
+			return "высокое"
+		}
+		return "high"
+	case "medium":
+		if ru {
+			return "среднее"
+		}
+		return "medium"
+	default:
+		if ru {
+			return "низкое"
+		}
+		return "low"
+	}
 }
 
 // topFactors — n факторов с наибольшим по модулю вкладом.

@@ -105,8 +105,8 @@ type PersonalAspect struct {
 	Orb  float64 `json:"orb"`
 }
 
-// Personal — персональный блок индекса (появляется у юзеров с датой
-// рождения; nil, если birth_date не задан).
+// Personal — персональный блок индекса (астро-часть при наличии даты
+// рождения; ml_* — личная ML-поправка на отклонениях от норм).
 type Personal struct {
 	SunSign          string           `json:"sun_sign"`
 	SunLongitude     float64          `json:"sun_longitude"`
@@ -114,6 +114,10 @@ type Personal struct {
 	MoonHarmony      string           `json:"moon_harmony"` // "harmonious" | "tense" | ""
 	Delta            float64          `json:"delta"`
 	PersonalDayIndex float64          `json:"personal_day_index"`
+	MlDelta          float64          `json:"ml_delta"`
+	MlSamples        int              `json:"ml_samples"`
+	MlConfidence     string           `json:"ml_confidence"` // "none" | "low" | "medium" | "high"
+	NormMode         string           `json:"norm_mode,omitempty"`
 }
 
 type Conditions struct {

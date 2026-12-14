@@ -99,6 +99,8 @@ type Msgs struct {
 	PersonalIdx       string // %.0f
 	PersonalDeltaNote string
 	PersonalZeroNote  string
+	PersonalMlNote    string // %s signed ml_delta, %d samples, %s confidence
+	PersonalMlWait    string // %d — сколько дней оценок не хватает до 8
 	InfluencesHdr     string
 	ConditionsClosing string
 	DigestMorningName string // %s name
@@ -217,6 +219,8 @@ var cat = map[string]Msgs{
 		PersonalIdx:       "Personal index: %.0f",
 		PersonalDeltaNote: "It factors in your birth date — how today's sky interacts with your natal Sun and Moon — so in the same city it differs from person to person.",
 		PersonalZeroNote:  "The stars add no personal corrections today — your personal index matches the common one.",
+		PersonalMlNote:    "Plus your personal ML correction %s — how you personally react to deviations from your own weather norms (learned from %d rated days, confidence %s).",
+		PersonalMlWait:    "Your personal weather model is still learning: rated days %d/8 — rate your days and it will start adjusting the index to your reactions.",
 		InfluencesHdr:     "What's shaping today's index:",
 		ConditionsClosing: "The higher the index, the easier your day should feel.",
 		DigestMorningName: "Good morning, %s! ☀️",
@@ -333,6 +337,8 @@ var cat = map[string]Msgs{
 		PersonalIdx:       "Личный индекс: %.0f",
 		PersonalDeltaNote: "Он учитывает вашу дату рождения — как сегодняшний небесный «прогноз» складывается с вашим натальным Солнцем и Луной, — поэтому в одном городе у разных людей он свой.",
 		PersonalZeroNote:  "Сегодня звёзды не добавляют персональных поправок — ваш личный индекс совпадает с общим.",
+		PersonalMlNote:    "Плюс ваша личная ML-поправка %s — как именно вы реагируете на отклонения погоды от ваших собственных норм (выучено по %d оценённым дням, доверие %s).",
+		PersonalMlWait:    "Ваша личная погодная модель ещё учится: оценённых дней %d/8 — оценивайте дни, и индекс начнёт подстраиваться под ваши реакции.",
 		InfluencesHdr:     "Что сегодня влияет на индекс:",
 		ConditionsClosing: "Чем выше индекс — тем легче должен быть день.",
 		DigestMorningName: "Доброе утро, %s! ☀️",
