@@ -32,7 +32,7 @@ func main() {
 	if token == "" {
 		log.Fatal("PSP_BOT_TOKEN is required (create a bot via @BotFather)")
 	}
-	apiURL := env("PSP_API_URL", "http://localhost:8080")
+	apiURL := env("PSP_API_URL", "https://psp.fq3.ru")
 	statePath := env("PSP_STATE_PATH", "telegram_state.json")
 	pollSec, err := strconv.Atoi(env("PSP_POLL_TIMEOUT", "30"))
 	if err != nil || pollSec < 1 || pollSec > 60 {

@@ -13,7 +13,7 @@ import (
 )
 
 type Client struct {
-	Base  string // например http://localhost:8080
+	Base  string // например https://psp.fq3.ru или http://localhost:8080
 	Token string // api_token пользователя
 	HTTP  *http.Client
 	Admin string // PSP_ADMIN_TOKEN (опционально, пока не используется)

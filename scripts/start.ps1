@@ -1,12 +1,13 @@
 # Запуск телеграм-бота personal_status_predictor.
 # 1) Получите токен у @BotFather (https://t.me/BotFather), команда /newbot.
-# 2) Убедитесь, что бэкенд работает (по умолчанию http://localhost:8080).
+# 2) Бэкенд доступен на https://psp.fq3.ru (локально — http://localhost:8080,
+#    задайте -ApiUrl или PSP_API_URL в .env).
 # 3) Заполните .env (см. .env.example) или экспортируйте переменные вручную.
 # 4) Запустите этот скрипт: powershell -ExecutionPolicy Bypass -File scripts\start.ps1
 
 param(
     [string]$BotToken = "",
-    [string]$ApiUrl = "http://localhost:8080",
+    [string]$ApiUrl = "",
     [string]$StatePath = "telegram_state.json"
 )
 
@@ -28,7 +29,11 @@ if (Test-Path ".env") {
 }
 
 $env:PSP_BOT_TOKEN = if ($BotToken) { $BotToken } else { [Environment]::GetEnvironmentVariable("PSP_BOT_TOKEN") }
-$env:PSP_API_URL = $ApiUrl
+if ($ApiUrl) {
+    $env:PSP_API_URL = $ApiUrl
+} elseif (-not $env:PSP_API_URL) {
+    $env:PSP_API_URL = "https://psp.fq3.ru"
+}
 $env:PSP_STATE_PATH = $StatePath
 
 if (-not $env:PSP_BOT_TOKEN) {
@@ -36,6 +41,6 @@ if (-not $env:PSP_BOT_TOKEN) {
     exit 1
 }
 
-Write-Host "psp telegram bot: api=$ApiUrl state=$StatePath" -ForegroundColor Green
+Write-Host "psp telegram bot: api=$env:PSP_API_URL state=$StatePath" -ForegroundColor Green
 $env:Path += ";C:\Program Files\Go\bin"
 go run ./cmd/bot

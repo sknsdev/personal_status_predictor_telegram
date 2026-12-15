@@ -70,7 +70,9 @@ internal/bot/bot.go      — диалоги и команды, rich-рендер
 ## Запуск
 
 1. Создайте бота у [@BotFather](https://t.me/BotFather) → получите токен.
-2. Бэкенд должен работать (по умолчанию `http://localhost:8080`).
+2. Бэкенд доступен по боевому адресу `https://psp.fq3.ru`; для локальной
+   разработки запустите его на `http://localhost:8080` и задайте
+   `PSP_API_URL=http://localhost:8080`.
 
 ```powershell
 $env:PSP_BOT_TOKEN = "<токен от BotFather>"
@@ -86,7 +88,7 @@ powershell -ExecutionPolicy Bypass -File scripts\start.ps1
 | Переменная | По умолчанию | Описание |
 |---|---|---|
 | `PSP_BOT_TOKEN` | — (обязательна) | Токен бота из @BotFather |
-| `PSP_API_URL` | `http://localhost:8080` | URL PSP-бэкенда |
+| `PSP_API_URL` | `https://psp.fq3.ru` | URL PSP-бэкенда (локально — `http://localhost:8080`) |
 | `PSP_STATE_PATH` | `telegram_state.json` | Файл привязок чатов |
 | `PSP_POLL_TIMEOUT` | `30` | Таймаут long polling, сек |
 
