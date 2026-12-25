@@ -43,9 +43,22 @@ func mockPSP(t *testing.T) *httptest.Server {
 		switch {
 		case r.Method == "POST" && r.URL.Path == "/api/v1/users":
 			fmt.Fprintf(w, `{"id":42,"name":"Vasya","latitude":55.75,"longitude":37.62,"timezone":"Europe/Moscow","locale":"ru","api_token":"tok123"}`)
+		case r.Method == "POST" && r.URL.Path == "/api/v1/telegram/redeem":
+			var body struct {
+				Code string `json:"code"`
+			}
+			_ = json.NewDecoder(r.Body).Decode(&body)
+			if body.Code == "ABCD1234" {
+				fmt.Fprintf(w, `{"user":{"id":77,"name":"Petya","latitude":55.75,"longitude":37.62,"timezone":"Europe/Moscow","locale":"ru"},"api_token":"sess-tok"}`)
+			} else {
+				w.WriteHeader(400)
+				fmt.Fprintf(w, `{"error":{"code":"telegram_code_invalid","message":"invalid or expired code"}}`)
+			}
+		case r.Method == "POST" && strings.HasSuffix(r.URL.Path, "/telegram/unlink"):
+			fmt.Fprintf(w, `{"linked":false}`)
 		case r.Method == "GET" && strings.Contains(r.URL.Path, "/ratings"):
 			fmt.Fprintf(w, `{"items":[
-				{"id":2,"user_id":42,"value":80,"rated_at":"2026-12-07T12:00:00Z","rated_on":"2026-12-07"},
+				{"id":2,"user_id":42,"value":80,"rated_at":"2026-12-07T12:00:00Z","rated_on":"2026-12-07","rated_for":"2026-12-07"},
 				{"id":1,"user_id":42,"value":60,"rated_at":"2026-12-06T12:00:00Z","rated_on":"2026-12-06"}]}`)
 		case r.Method == "GET" && strings.HasPrefix(r.URL.Path, "/api/v1/users/"):
 			fmt.Fprintf(w, `{"id":42,"name":"Vasya","latitude":55.75,"longitude":37.62,"timezone":"UTC","locale":"ru"}`)

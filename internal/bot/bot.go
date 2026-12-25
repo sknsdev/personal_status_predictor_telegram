@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"log"
 	"math"
+	"net/http"
 	"sort"
 	"strconv"
 	"strings"
@@ -41,8 +42,9 @@ type Bot struct {
 
 	// loadTZ — загрузчик таймзон (переопределяется в тестах); в проде
 	// time.LoadLocation — база зон встроена в бинарник через time/tzdata.
-	loadTZ   func(name string) (*time.Location, error)
-	tzWarned map[int64]bool // чаты, чья ошибка таймзоны уже залогирована
+	loadTZ     func(name string) (*time.Location, error)
+	tzWarned   map[int64]bool // чаты, чья ошибка таймзоны уже залогирована
+	authWarned map[int64]bool // чаты, чья отозванная сессия уже залогирована
 }
 
 type session struct {
@@ -54,10 +56,11 @@ type session struct {
 func New(tgc *tg.Client, apiBase string, st *state.Store, pollSec int) *Bot {
 	return &Bot{
 		tg: tgc, api: apiBase, st: st, poll: pollSec,
-		sessions: map[int64]*session{},
-		now:      time.Now,
-		loadTZ:   time.LoadLocation,
-		tzWarned: map[int64]bool{},
+		sessions:   map[int64]*session{},
+		now:        time.Now,
+		loadTZ:     time.LoadLocation,
+		tzWarned:   map[int64]bool{},
+		authWarned: map[int64]bool{},
 	}
 }
 
@@ -76,6 +79,26 @@ func (b *Bot) dropSess(chatID int64) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	delete(b.sessions, chatID)
+}
+
+// warnAuthOnce — отозванная сессия: логируем один раз на чат, чтобы
+// планировщик не спамил ошибкой каждую минуту.
+func (b *Bot) warnAuthOnce(chatID int64, pass string, err error) {
+	b.mu.Lock()
+	warned := b.authWarned[chatID]
+	if !warned {
+		b.authWarned[chatID] = true
+	}
+	b.mu.Unlock()
+	if !warned {
+		log.Printf("%s: chat %d: session revoked (%v) — skipping until re-linked", pass, chatID, err)
+	}
+}
+
+func (b *Bot) clearAuthWarn(chatID int64) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	delete(b.authWarned, chatID)
 }
 
 // Run — главный цикл long polling. Блокирует до отмены ctx.
@@ -125,29 +148,36 @@ func (b *Bot) handle(ctx context.Context, u tg.Update) {
 	// Легаси-оффер: один раз предлагаем включить напоминания чатам,
 	// зарегистрированным до того, как напоминания появились.
 	b.maybeRemOffer(chatID, T)
+	cmd, arg := parseCmd(text)
 	switch {
-	case text == "/start" || text == "/start@psp_status_bot":
-		b.onStart(ctx, chatID, lang, T)
-	case strings.HasPrefix(text, "/rate"):
+	case cmd == "/start":
+		if arg != "" {
+			b.onLink(ctx, chatID, lang, T, arg)
+		} else {
+			b.onStart(ctx, chatID, lang, T)
+		}
+	case cmd == "/link":
+		b.onLink(ctx, chatID, lang, T, arg)
+	case cmd == "/rate":
 		b.onRate(ctx, chatID, lang, T, text)
-	case text == "/conditions":
+	case cmd == "/conditions":
 		b.onConditions(ctx, chatID, lang, T)
-	case text == "/forecast":
+	case cmd == "/forecast":
 		b.onForecast(ctx, chatID, lang, T)
-	case text == "/horoscope":
+	case cmd == "/horoscope":
 		b.onHoroscope(ctx, chatID, lang, T)
-	case text == "/profile":
+	case cmd == "/profile":
 		b.onProfile(ctx, chatID, lang, T)
-	case text == "/export":
+	case cmd == "/export":
 		b.onExport(ctx, chatID, lang, T)
-	case strings.HasPrefix(text, "/setbirthdate"):
+	case cmd == "/setbirthdate":
 		b.onSetBirth(ctx, chatID, lang, T, text)
-	case strings.HasPrefix(text, "/digest"):
+	case cmd == "/digest":
 		// ручной алиас: открываем панель настроек напоминаний
 		b.onSettings(ctx, chatID, lang, T)
-	case text == "/unlink":
+	case cmd == "/unlink":
 		b.onUnlink(ctx, chatID, lang, T)
-	case text == "/help":
+	case cmd == "/help":
 		b.onHelp(ctx, chatID, lang, T)
 	default:
 		// свободный текст: сессионные стадии приоритетны (регистрация!),
@@ -210,6 +240,24 @@ func (b *Bot) handle(ctx context.Context, u tg.Update) {
 		}
 		b.send(chatID, T.NotLinked+"\n"+T.HelpHeader+"\n"+T.HelpBody, nil)
 	}
+}
+
+// parseCmd разбирает команду Telegram: "/start@psp_bot CODE" →
+// ("/start", "CODE"). Без ведущего "/" возвращает пустую команду.
+func parseCmd(text string) (cmd, arg string) {
+	text = strings.TrimSpace(text)
+	if !strings.HasPrefix(text, "/") {
+		return "", ""
+	}
+	if i := strings.IndexAny(text, " \t\r\n"); i >= 0 {
+		cmd, arg = text[:i], strings.TrimSpace(text[i:])
+	} else {
+		cmd = text
+	}
+	if i := strings.IndexByte(cmd, '@'); i >= 0 {
+		cmd = cmd[:i]
+	}
+	return strings.ToLower(cmd), arg
 }
 
 // menuAction сопоставляет текст кнопки (любого языка) с действием меню.
@@ -296,8 +344,16 @@ func helpRich(lang string, T i18n.Msgs) string {
 		tg.UnsafeRaw(tg.Bold("/rate") + " — " + rateWhat(ru)),
 		tg.UnsafeRaw(tg.Bold("/forecast") + " — " + fcWhat(ru)),
 		tg.UnsafeRaw(tg.Bold("/horoscope") + " — " + horoWhat(ru)),
+		tg.UnsafeRaw(tg.Bold("/link") + " — " + linkWhat(ru)),
 	}
 	return h + tg.ListBullet(items) + tg.Paragraph(ready(ru))
+}
+
+func linkWhat(ru bool) string {
+	if ru {
+		return "привязать существующий аккаунт PSP по коду из настроек приложения"
+	}
+	return "link an existing PSP account with a code from app Settings"
 }
 
 func condWhat(ru bool) string {
@@ -376,6 +432,48 @@ func (b *Bot) onStart(ctx context.Context, chatID int64, lang string, T i18n.Msg
 	s.locale = i18n.Norm(lang)
 	b.mu.Unlock()
 	b.sendRich(chatID, welcomeRich(lang, T), tg.RemoveKB())
+}
+
+// onLink — привязка существующего аккаунта PSP по одноразовому коду из
+// приложения (/link CODE или /start CODE). Без кода — подсказка.
+func (b *Bot) onLink(ctx context.Context, chatID int64, lang string, T i18n.Msgs, code string) {
+	if c, ok := b.st.Get(chatID); ok {
+		b.send(chatID, fmt.Sprintf(T.AlreadyLinked, c.UserID), nil)
+		return
+	}
+	code = strings.ToUpper(strings.TrimSpace(code))
+	if code == "" {
+		b.send(chatID, T.LinkUsage, nil)
+		return
+	}
+	u, tok, err := b.client("").RedeemTelegramLink(ctx, code)
+	if err != nil {
+		status := api.HTTPStatus(err)
+		if api.IsCode(err, "telegram_code_invalid") || status == http.StatusBadRequest || status == http.StatusNotFound {
+			b.send(chatID, T.LinkInvalid, nil)
+		} else {
+			b.send(chatID, fmt.Sprintf(T.Failed, err), nil)
+		}
+		return
+	}
+	chat := &state.Chat{
+		ChatID: chatID, UserID: u.ID, ApiToken: tok, Name: u.Name,
+		Locale:     i18n.Norm(lang),
+		DigestHour: defDigestHour, RateHour: defRateHour,
+		RemOffered: true,
+	}
+	if err := b.st.Put(chat); err != nil {
+		b.send(chatID, fmt.Sprintf(T.Failed, err), nil)
+		return
+	}
+	b.dropSess(chatID)
+	b.clearAuthWarn(chatID)
+	h, _ := tg.Heading(2, T.LinkSuccessHdr)
+	name := u.Name
+	if name == "" {
+		name = "PSP"
+	}
+	b.sendRich(chatID, h+tg.Paragraph(fmt.Sprintf(T.LinkSuccess, name)), mainMenu(lang))
 }
 
 // ---- геопозиция ----
@@ -1178,12 +1276,21 @@ func (b *Bot) saveBirth(ctx context.Context, chatID int64, lang string, T i18n.M
 // ---- /unlink ----
 
 func (b *Bot) onUnlink(ctx context.Context, chatID int64, lang string, T i18n.Msgs) {
-	if _, ok := b.st.Get(chatID); !ok {
+	c, ok := b.st.Get(chatID)
+	if !ok {
 		b.send(chatID, T.NotLinked, nil)
 		return
 	}
+	// Отзыв сессии — best effort: даже если сеть/бэкенд недоступны,
+	// локальную привязку убираем.
+	if c.ApiToken != "" {
+		if err := b.client(c.ApiToken).RevokeTelegramSession(ctx, c.UserID); err != nil && !api.IsAuthRequired(err) {
+			log.Printf("unlink: chat %d: revoke session: %v", chatID, err)
+		}
+	}
 	_ = b.st.Delete(chatID)
 	b.dropSess(chatID)
+	b.clearAuthWarn(chatID)
 	b.send(chatID, T.Unlinked, tg.RemoveKB())
 }
 
@@ -1232,10 +1339,15 @@ func (b *Bot) digestPass(ctx context.Context) {
 		if c.DigestHour < 0 {
 			continue
 		}
+		cl := b.client(c.ApiToken)
 		// местное время чата берём из профиля пользователя бэкенда
-		u, err := b.client(c.ApiToken).GetUser(ctx, c.UserID)
+		u, err := cl.GetUser(ctx, c.UserID)
 		if err != nil {
-			log.Printf("digestPass: chat %d: get user: %v", c.ChatID, err)
+			if api.IsAuthRequired(err) {
+				b.warnAuthOnce(c.ChatID, "digestPass", err)
+			} else {
+				log.Printf("digestPass: chat %d: get user: %v", c.ChatID, err)
+			}
 			continue
 		}
 		loc, okLoc := b.loadLoc(c.ChatID, u.Timezone)
@@ -1251,10 +1363,14 @@ func (b *Bot) digestPass(ctx context.Context) {
 			continue
 		}
 		T := i18n.Get(c.Locale)
-		cs, err := b.client(c.ApiToken).Conditions(ctx, c.UserID)
+		cs, err := cl.Conditions(ctx, c.UserID)
 		if err != nil || cs.DayIndex == nil {
 			if err != nil {
-				log.Printf("digestPass: chat %d: conditions: %v (retry next tick)", c.ChatID, err)
+				if api.IsAuthRequired(err) {
+					b.warnAuthOnce(c.ChatID, "digestPass", err)
+				} else {
+					log.Printf("digestPass: chat %d: conditions: %v (retry next tick)", c.ChatID, err)
+				}
 			}
 			continue // попробуем на следующем тике
 		}
@@ -1285,15 +1401,22 @@ func (b *Bot) digestPass(ctx context.Context) {
 }
 
 // ratePass — вечерняя проактивная оценка: один раз в день после RateHour.
+// Если за сегодня оценка уже есть (из приложения, веба или бота) —
+// напоминание не шлём, день считаем закрытым.
 func (b *Bot) ratePass(ctx context.Context) {
 	for _, c := range b.st.All() {
 		h := c.RateHour
 		if h <= 0 { // 0 в старых state-файлах = «выключено»
 			continue
 		}
-		u, err := b.client(c.ApiToken).GetUser(ctx, c.UserID)
+		cl := b.client(c.ApiToken)
+		u, err := cl.GetUser(ctx, c.UserID)
 		if err != nil {
-			log.Printf("ratePass: chat %d: get user: %v", c.ChatID, err)
+			if api.IsAuthRequired(err) {
+				b.warnAuthOnce(c.ChatID, "ratePass", err)
+			} else {
+				log.Printf("ratePass: chat %d: get user: %v", c.ChatID, err)
+			}
 			continue
 		}
 		loc, okLoc := b.loadLoc(c.ChatID, u.Timezone)
@@ -1308,6 +1431,20 @@ func (b *Bot) ratePass(ctx context.Context) {
 		if c.LastRateOn == today {
 			continue
 		}
+		items, err := cl.ListRatings(ctx, c.UserID)
+		if err != nil {
+			if api.IsAuthRequired(err) {
+				b.warnAuthOnce(c.ChatID, "ratePass", err)
+			} else {
+				log.Printf("ratePass: chat %d: list ratings: %v (retry next tick)", c.ChatID, err)
+			}
+			continue // не помечаем день — повторим на следующем тике
+		}
+		if ratedForDay(items, today) {
+			// оценка уже стоит (например, из приложения) — не напоминаем
+			_ = b.st.Update(c.ChatID, func(ch *state.Chat) { ch.LastRateOn = today })
+			continue
+		}
 		T := i18n.Get(c.Locale)
 		if err := b.send(c.ChatID, fmt.Sprintf(T.RatePrompt, c.Name), qrateKB(T)); err != nil {
 			log.Printf("ratePass: chat %d: send failed: %v (retry next tick)", c.ChatID, err)
@@ -1316,6 +1453,24 @@ func (b *Bot) ratePass(ctx context.Context) {
 		// помечаем день только после успешной отправки
 		_ = b.st.Update(c.ChatID, func(ch *state.Chat) { ch.LastRateOn = today })
 	}
+}
+
+// ratedForDay — есть ли среди оценок оценка на целевой местный день
+// (rated_for, для старых записей — rated_on).
+func ratedForDay(items []api.Rating, day string) bool {
+	for _, r := range items {
+		d := strings.TrimSpace(r.RatedFor)
+		if d == "" {
+			d = strings.TrimSpace(r.RatedOn)
+		}
+		if len(d) > 10 {
+			d = d[:10]
+		}
+		if d == day {
+			return true
+		}
+	}
+	return false
 }
 
 func tzOrUTC(tz string) string {

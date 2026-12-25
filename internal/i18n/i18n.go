@@ -40,6 +40,10 @@ type Msgs struct {
 	ExportCaption  string
 	Unlinked       string
 	AlreadyLinked  string
+	LinkUsage      string
+	LinkInvalid    string // неверный/истёкший код привязки
+	LinkSuccessHdr string // заголовок успешной привязки
+	LinkSuccess    string // %s имя аккаунта
 	AskBirthDate   string
 	BirthSaved     string // %s sign
 	BirthInvalid   string
@@ -134,7 +138,8 @@ var cat = map[string]Msgs{
 			"/export — export your ratings\n" +
 			"/setbirthdate — set your birth date\n" +
 			"/digest — reminder settings\n" +
-			"/unlink — unlink location and delete profile\n" +
+			"/link CODE — link an existing PSP account (code in app Settings)\n" +
+			"/unlink — unlink account from this chat\n" +
 			"/help — this help",
 		NotLinked:      "We haven't met yet 🙈 Hit /start — and let's begin!",
 		NotLinkedMenu:  "We haven't met yet 🙂 Tap /start and answer a couple of quick questions — then I'll show your index, forecast and horoscope. Takes about a minute.",
@@ -156,6 +161,10 @@ var cat = map[string]Msgs{
 		ExportCaption:  "Your data export (JSON).",
 		Unlinked:       "Forgotten. Press /start to register again.",
 		AlreadyLinked:  "You're already linked as user #%d. /unlink first to re-register.",
+		LinkUsage:      "Send the link code from the PSP app: /link CODE",
+		LinkInvalid:    "The link code is invalid or expired. Get a fresh code in the PSP app: Settings → Link Telegram.",
+		LinkSuccessHdr: "ACCOUNT LINKED",
+		LinkSuccess:    "%s, your PSP account is linked. Ratings made in the app and in this bot are shared — your forecast learns from all of them.",
 		AskBirthDate:   "Want a horoscope and astro-signs? ✨ Send your birth date as YYYY-MM-DD — or hit Skip",
 		BirthSaved:     "Got it! ☀️ Sun in %s — astrology is now part of your profile ✨",
 		BirthInvalid:   "Unrecognized date. Format: YYYY-MM-DD, e.g., 1990-08-01.",
@@ -252,7 +261,8 @@ var cat = map[string]Msgs{
 			"/export — выгрузить свои оценки\n" +
 			"/setbirthdate — указать дату рождения\n" +
 			"/digest — настройки напоминаний\n" +
-			"/unlink — отвязать геопозицию и удалить профиль\n" +
+			"/link КОД — привязать существующий аккаунт PSP (код в настройках приложения)\n" +
+			"/unlink — отвязать аккаунт от этого чата\n" +
 			"/help — эта справка",
 		NotLinked:      "Мы ещё не знакомы 🙈 Нажми /start — и начнём!",
 		NotLinkedMenu:  "Мы ещё не знакомы 🙂 Чтобы я показал индекс, прогноз и гороскоп, нажмите /start и ответьте на пару коротких вопросов — это займёт минуту.",
@@ -274,6 +284,10 @@ var cat = map[string]Msgs{
 		ExportCaption:  "Экспорт твоих данных (JSON).",
 		Unlinked:       "Забыли. Нажми /start для новой регистрации.",
 		AlreadyLinked:  "Ты уже привязан как пользователь #%d. Сначала /unlink.",
+		LinkUsage:      "Отправьте код привязки из приложения PSP: /link КОД",
+		LinkInvalid:    "Код привязки неверный или истёк. Получите новый код в приложении PSP: Настройки → Привязать Telegram.",
+		LinkSuccessHdr: "АККАУНТ ПРИВЯЗАН",
+		LinkSuccess:    "%s, ваш аккаунт PSP привязан. Оценки из приложения и из этого бота общие — прогноз учится на всех.",
 		AskBirthDate:   "Хочешь гороскоп и астро-признаки? ✨ Отправь дату рождения в формате ГГГГ-ММ-ДД — или нажми Skip",
 		BirthSaved:     "Записал! ☀️ Солнце в знаке %s — теперь в твоём профиле есть астрология ✨",
 		BirthInvalid:   "Не понял дату. Формат: ГГГГ-ММ-ДД, например 1990-08-01.",
