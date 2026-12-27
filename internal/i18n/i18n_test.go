@@ -1,8 +1,11 @@
 // Тесты человеческих текстов индекса: MoodLine и FactorExplain.
 package i18n
 
-import "testing"
-import "unicode/utf8"
+import (
+	"strings"
+	"testing"
+	"unicode/utf8"
+)
 
 func TestMoodLineBoundaries(t *testing.T) {
 	cases := []struct {
@@ -61,5 +64,27 @@ func TestFactorExplain(t *testing.T) {
 	// Norm-производные языки ведут к RU
 	if got := FactorExplain("uk", "cold"); got == "" || got != FactorExplain("ru", "cold") {
 		t.Errorf("FactorExplain(uk) = %q, want ru variant", got)
+	}
+}
+
+func TestLinkCatalogCompleteness(t *testing.T) {
+	for _, lang := range []string{"en", "ru"} {
+		T := Get(lang)
+		for name, v := range map[string]string{
+			"LinkUsage":      T.LinkUsage,
+			"LinkInvalid":    T.LinkInvalid,
+			"LinkSuccessHdr": T.LinkSuccessHdr,
+			"LinkSuccess":    T.LinkSuccess,
+		} {
+			if strings.TrimSpace(v) == "" {
+				t.Errorf("%s: %s is empty", lang, name)
+			}
+		}
+		if !strings.Contains(T.HelpBody, "/link") {
+			t.Errorf("%s: HelpBody lacks /link:\n%s", lang, T.HelpBody)
+		}
+		if !strings.Contains(T.HelpBody, "PSP") {
+			t.Errorf("%s: HelpBody lacks existing-account hint:\n%s", lang, T.HelpBody)
+		}
 	}
 }

@@ -5,6 +5,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -31,6 +32,27 @@ type Error struct {
 }
 
 func (e *Error) Error() string { return e.Code + ": " + e.Message }
+
+// IsCode — совпадает ли код ошибки бэкенда с ожидаемым.
+func IsCode(err error, code string) bool {
+	var e *Error
+	return errors.As(err, &e) && e.Code == code
+}
+
+// HTTPStatus — HTTP-статус ошибки бэкенда (0, если ошибка не от API).
+func HTTPStatus(err error) int {
+	var e *Error
+	if errors.As(err, &e) {
+		return e.HTTP
+	}
+	return 0
+}
+
+// IsAuthRequired — сессия отозвана или токен недействителен (401 auth_required).
+func IsAuthRequired(err error) bool {
+	var e *Error
+	return errors.As(err, &e) && (e.Code == "auth_required" || e.HTTP == http.StatusUnauthorized)
+}
 
 func (c *Client) do(ctx context.Context, method, path string, body any) ([]byte, error) {
 	var rdr io.Reader
@@ -152,9 +174,10 @@ type Conditions struct {
 }
 
 type Rating struct {
-	ID      int64  `json:"id"`
-	Value   int    `json:"value"`
-	RatedOn string `json:"rated_on"`
+	ID       int64  `json:"id"`
+	Value    int    `json:"value"`
+	RatedOn  string `json:"rated_on"`
+	RatedFor string `json:"rated_for,omitempty"` // целевой местный день оценки
 }
 
 type Prediction struct {
@@ -233,6 +256,31 @@ func (c *Client) CreateUser(ctx context.Context, name string, lat, lon float64, 
 	return &u.User, u.ApiToken, nil
 }
 
+// RedeemTelegramLink — погасить одноразовый код привязки Telegram из
+// приложения (POST /api/v1/telegram/redeem). Возвращает пользователя и
+// scoped session-токен для этого бота.
+func (c *Client) RedeemTelegramLink(ctx context.Context, code string) (*User, string, error) {
+	raw, err := c.do(ctx, "POST", "/api/v1/telegram/redeem", map[string]any{"code": code})
+	if err != nil {
+		return nil, "", err
+	}
+	var out struct {
+		User     User   `json:"user"`
+		ApiToken string `json:"api_token"`
+	}
+	if err := json.Unmarshal(raw, &out); err != nil {
+		return nil, "", err
+	}
+	return &out.User, out.ApiToken, nil
+}
+
+// RevokeTelegramSession — отозвать сессию бота для пользователя
+// (POST /api/v1/users/{id}/telegram/unlink).
+func (c *Client) RevokeTelegramSession(ctx context.Context, userID int64) error {
+	_, err := c.do(ctx, "POST", "/api/v1/users/"+strconv.FormatInt(userID, 10)+"/telegram/unlink", map[string]any{})
+	return err
+}
+
 func (c *Client) GetUser(ctx context.Context, id int64) (*User, error) {
 	raw, err := c.do(ctx, "GET", "/api/v1/users/"+strconv.FormatInt(id, 10), nil)
 	if err != nil {
@@ -261,9 +309,18 @@ func (c *Client) Conditions(ctx context.Context, userID int64) (*Conditions, err
 }
 
 func (c *Client) PostRating(ctx context.Context, userID int64, value int, ratedAt string) (*Rating, error) {
-	body := map[string]any{"value": value}
-	if ratedAt != "" {
-		body["rated_at"] = ratedAt
+	return c.PostRatingFor(ctx, userID, value, ratedAt, "")
+}
+
+// PostRatingFor — оценка с явным целевым днём (rated_for, YYYY-MM-DD).
+// rated_at по умолчанию — текущий UTC в RFC3339.
+func (c *Client) PostRatingFor(ctx context.Context, userID int64, value int, ratedAt, ratedFor string) (*Rating, error) {
+	if ratedAt == "" {
+		ratedAt = time.Now().UTC().Format(time.RFC3339)
+	}
+	body := map[string]any{"value": value, "rated_at": ratedAt}
+	if ratedFor != "" {
+		body["rated_for"] = ratedFor
 	}
 	raw, err := c.do(ctx, "POST", "/api/v1/users/"+strconv.FormatInt(userID, 10)+"/ratings", body)
 	if err != nil {
